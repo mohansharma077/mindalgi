@@ -1,0 +1,33 @@
+# --- secrets: never commit ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.master_key
+.claude/settings.local.json
+
+# --- local data: database, encryption key, media, models, backups ---
+backend/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+
+# --- python ---
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- node / next ---
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+*.tsbuildinfo
+
+# --- misc ---
+*.log
+.DS_Store
+Thumbs.db

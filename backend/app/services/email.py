@@ -1,0 +1,142 @@
+"""Transactional email (verification, password reset, password-changed notices) over the admin's SMTP server.
+
+Real delivery only: if SMTP isn't configured, sending raises EmailNotConfigured and callers say so. Nothing is
+pretended to have been sent. Credentials come from the vault (Admin → Integrations → Email) or environment.
+"""
+from __future__ import annotations
+
+import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid, parseaddr
+
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..security import audit, get_secret, integration_enabled, redact
+
+log = logging.getLogger("viralmind.email")
+
+# Tests install a callable(msg: EmailMessage) here to capture mail instead of opening a connection.
+_transport_override = None
+
+
+class EmailNotConfigured(Exception):
+    pass
+
+
+class EmailSendError(Exception):
+    pass
+
+
+def smtp_config(db: Session) -> dict | None:
+    if not integration_enabled(db, "smtp"):
+        return None
+    host = get_secret(db, "SMTP_HOST")
+    sender = get_secret(db, "SMTP_FROM")
+    if not host or not sender:
+        return None
+    security = (get_secret(db, "SMTP_SECURITY") or "starttls").strip().lower()
+    port = get_secret(db, "SMTP_PORT")
+    return {"host": host.strip(), "port": int(port) if port and port.strip().isdigit() else (465 if security == "ssl" else 587),
+            "security": security if security in ("starttls", "ssl", "none") else "starttls",
+            "username": get_secret(db, "SMTP_USERNAME"), "password": get_secret(db, "SMTP_PASSWORD"),
+            "from": sender.strip()}
+
+
+def is_configured(db: Session) -> bool:
+    return _transport_override is not None or smtp_config(db) is not None
+
+
+def _connect(cfg: dict, timeout: float = 20) -> smtplib.SMTP:
+    ctx = ssl.create_default_context()
+    if cfg["security"] == "ssl":
+        conn: smtplib.SMTP = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=timeout, context=ctx)
+    else:
+        conn = smtplib.SMTP(cfg["host"], cfg["port"], timeout=timeout)
+        conn.ehlo()
+        if cfg["security"] == "starttls":
+            conn.starttls(context=ctx)
+            conn.ehlo()
+    if cfg.get("username") and cfg.get("password"):
+        conn.login(cfg["username"], cfg["password"])
+    return conn
+
+
+def check_connection(db: Session) -> str:
+    """Connect and authenticate without sending anything. Raises EmailSendError with the server's reason."""
+    cfg = smtp_config(db)
+    if cfg is None:
+        raise EmailNotConfigured("Set the SMTP server and From address first")
+    try:
+        conn = _connect(cfg, timeout=15)
+        conn.noop()
+        conn.quit()
+    except (smtplib.SMTPException, OSError, ValueError) as e:
+        raise EmailSendError(redact(f"{type(e).__name__}: {e}")) from e
+    auth = "and signed in" if cfg.get("username") and cfg.get("password") else "(no username/password set, so no sign-in tried)"
+    return f"Connected to {cfg['host']}:{cfg['port']} ({cfg['security']}) {auth}"
+
+
+def send(db: Session, to: str, subject: str, text: str, *, purpose: str, html: str | None = None) -> None:
+    """Send one message. Raises EmailNotConfigured / EmailSendError; never logs the body (it holds links)."""
+    cfg = smtp_config(db)
+    if cfg is None and _transport_override is None:
+        raise EmailNotConfigured("Email isn't set up on this server yet")
+    msg = EmailMessage()
+    sender = cfg["from"] if cfg else "ViralMind <no-reply@viralmind.test>"
+    name, addr = parseaddr(sender)
+    msg["From"] = formataddr((name or get_settings().app_name, addr))
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Message-ID"] = make_msgid(domain=(addr.split("@")[-1] if "@" in addr else None))
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    try:
+        if _transport_override is not None:
+            _transport_override(msg)
+        else:
+            conn = _connect(cfg)
+            conn.send_message(msg)
+            conn.quit()
+    except (smtplib.SMTPException, OSError, ValueError) as e:
+        log.warning("Email (%s) to user address failed: %s", purpose, redact(str(e)))
+        raise EmailSendError("We couldn't send the email right now. Please try again shortly.") from e
+    audit(db, "email.sent", "email", purpose, {"to_domain": to.split("@")[-1]})
+    db.commit()
+    log.info("Email sent (%s)", purpose)
+
+
+# ---------------------------------------------------------------- the messages
+def _link(path: str, token: str) -> str:
+    # The token travels in the #fragment: browsers never send it to any server (not in access logs or
+    # Referer headers). The page reads it and posts it to the API.
+    return f"{get_settings().frontend_origin.rstrip('/')}{path}#token={token}"
+
+
+def send_verification(db: Session, to: str, name: str, token: str) -> None:
+    hours = get_settings().verify_token_hours
+    link = _link("/verify-email", token)
+    send(db, to, "Confirm your email for ViralMind",
+         f"Hi{(' ' + name) if name else ''},\n\nConfirm this is your email address to finish creating your "
+         f"ViralMind account:\n\n{link}\n\nThe link works once and expires in {hours} hours. If you didn't sign up, "
+         "ignore this email and no account will be activated.\n", purpose="verify_email")
+
+
+def send_password_reset(db: Session, to: str, name: str, token: str) -> None:
+    mins = get_settings().reset_token_minutes
+    link = _link("/reset-password", token)
+    send(db, to, "Reset your ViralMind password",
+         f"Hi{(' ' + name) if name else ''},\n\nSomeone (hopefully you) asked to reset your ViralMind password. "
+         f"Choose a new one here:\n\n{link}\n\nThe link works once and expires in {mins} minutes. If you didn't ask, "
+         "ignore this email: your password stays the same.\n", purpose="reset_password")
+
+
+def send_password_changed(db: Session, to: str, name: str) -> None:
+    send(db, to, "Your ViralMind password was changed",
+         f"Hi{(' ' + name) if name else ''},\n\nThe password for your ViralMind account was just changed and every "
+         "device was signed out. If this was you, there's nothing to do.\n\nIf it wasn't you, reset your password "
+         f"now at {get_settings().frontend_origin.rstrip('/')}/forgot-password and contact support.\n",
+         purpose="password_changed")

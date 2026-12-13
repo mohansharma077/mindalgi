@@ -1,0 +1,372 @@
+"""Clipping Studio API: sources, analysis, clip candidates, edits, variations, renders, credits."""
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from .. import tenancy, worker
+from ..db import get_db
+from ..models import Clip, ClipProject, Job, Video
+from ..security import audit
+from ..services import billing, clip_render, clipping, costs, credits, llm, media, permissions
+from ..services.app_settings import get_setting
+from .common import media_url, to_dict
+
+router = APIRouter(prefix="/api")
+
+
+def _404(what="Not found"):
+    raise HTTPException(404, what)
+
+
+def _credit_guard(fn):
+    try:
+        return fn()
+    except credits.InsufficientCredits as e:
+        raise HTTPException(402, {"insufficient_credits": True, "needed": e.needed, "balance": e.balance,
+                                  "message": str(e)}) from e
+
+
+# ---------------------------------------------------------------- serialisation
+def _job_for(db: Session, kind: str, key: str, ident: int) -> dict | None:
+    jobs = db.query(Job).filter(Job.kind == kind).order_by(Job.id.desc()).limit(60).all()
+    j = next((x for x in jobs if (x.payload or {}).get(key) == ident), None)
+    return {"id": j.id, "status": j.status, "progress": j.progress, "error": j.last_error} if j else None
+
+
+def _clip_out(db: Session, c: Clip) -> dict:
+    d = to_dict(c)
+    v = db.get(Video, c.video_id) if c.video_id else None
+    d["video"] = ({"id": v.id, "url": media_url(v.path), "thumbnail_url": media_url(v.thumbnail_path),
+                   "duration_s": v.duration_s, "status": v.status, "validation": v.validation,
+                   "edit_profile": v.edit_profile} if v else None)
+    d["duration_s"] = round(c.end_s - c.start_s, 2)
+    d["job"] = _job_for(db, "clip_render", "clip_id", c.id) if c.status in ("rendering", "failed") else None
+    return d
+
+
+def _project_out(db: Session, p: ClipProject, full: bool = False) -> dict:
+    d = to_dict(p, exclude={"transcript", "signals"})
+    d["source_url_media"] = media_url(p.source_path)
+    d["thumbnail_url"] = media_url(p.thumbnail_path)
+    clips = db.query(Clip).filter(Clip.project_id == p.id).order_by(Clip.rank, Clip.id).all()
+    d["clip_count"] = sum(1 for c in clips if c.variant_of is None and c.status != "discarded")
+    d["rendered_count"] = sum(1 for c in clips if c.status == "rendered")
+    d["analysis_credits"] = credits.analysis_cost(db, p.duration_s) if p.duration_s else None
+    job_kind = "clip_ingest" if p.status == "ingesting" else "clip_analyse"
+    d["job"] = _job_for(db, job_kind, "project_id", p.id) if p.status in ("ingesting", "analysing", "failed", "ready") else None
+    if full:
+        d["clips"] = [_clip_out(db, c) for c in clips]
+        tr = p.transcript or {}
+        d["transcript"] = {"engine": tr.get("engine"), "sentences": tr.get("sentences") or [],
+                           "word_count": len(tr.get("words") or [])}
+        sig = p.signals or {}
+        z = ((sig.get("energy") or {}).get("z")) or []
+        step = max(1, len(z) // 600)
+        d["energy_curve"] = [round(sum(z[i:i + step]) / step, 2) for i in range(0, len(z), step)] if z else []
+        d["energy_step_s"] = step * 0.1
+        vis = sig.get("vision") or {}
+        d["scene_cuts"] = vis.get("scene_cuts", [])[:2000]
+    return d
+
+
+# ---------------------------------------------------------------- projects
+@router.get("/clipping/projects")
+def list_projects(db: Session = Depends(get_db)):
+    return [_project_out(db, p) for p in db.query(ClipProject).order_by(ClipProject.id.desc()).limit(200).all()]
+
+
+@router.get("/clipping/projects/{pid}")
+def get_project(pid: int, db: Session = Depends(get_db)):
+    p = db.get(ClipProject, pid) or _404()
+    return _project_out(db, p, full=True)
+
+
+RIGHTS_MSG = "Confirm that you own this video or have permission to clip and repost it."
+
+
+@router.post("/clipping/projects/upload")
+async def upload_source(file: UploadFile = File(...), title: str = Form(""), rights_confirmed: bool = Form(False),
+                        db: Session = Depends(get_db)):
+    if not rights_confirmed:
+        raise HTTPException(400, RIGHTS_MSG)
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in clipping.VIDEO_EXT:
+        raise HTTPException(400, f"Upload a video file ({', '.join(sorted(clipping.VIDEO_EXT))})")
+    ws = tenancy.current(db)
+    permissions.require_quota(db, ws, "clip_projects_per_month", 1)
+    permissions.require_quota(db, ws, "storage_mb", (file.size or 0) / 1_048_576)
+    cap = int(get_setting(db, "clipping")["max_upload_mb"]) * 1024 * 1024
+    if ws is not None:  # never accept more than the plan's storage has room for
+        room = (permissions.plan_limits(billing.effective_plan(db, ws))["storage_mb"]
+                - permissions.storage_used_mb(db, ws)) * 1_048_576
+        cap = int(max(0, min(cap, room)))
+    dest = clipping.sources_dir() / f"{uuid.uuid4().hex}{ext}"
+    size = 0
+    with open(dest, "wb") as f:
+        while chunk := await file.read(4 << 20):
+            size += len(chunk)
+            if size > cap:
+                f.close()
+                dest.unlink(missing_ok=True)
+                raise HTTPException(413, f"File exceeds the {cap // (1024 * 1024)} MB you have room for "
+                                         "(upload limit or your plan's storage)")
+            f.write(chunk)
+    p = ClipProject(title=(title or Path(file.filename or "video").stem)[:300], source_type="upload",
+                    rights_confirmed=True, status="ingesting", progress="Reading video")
+    db.add(p)
+    db.commit()
+    try:
+        clipping.finish_ingest(db, p, dest)
+    except clipping.ClipError as e:
+        p.status, p.error = "failed", str(e)
+        db.commit()
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, str(e)) from e
+    audit(db, "clip_project.upload", "clip_project", p.id, {"bytes": size, "duration_s": p.duration_s})
+    db.commit()
+    return _project_out(db, p)
+
+
+class LinkIn(BaseModel):
+    url: str = Field(min_length=8, max_length=1000)
+    title: str = Field(default="", max_length=300)
+    rights_confirmed: bool = False
+
+
+@router.post("/clipping/projects/link")
+def link_source(body: LinkIn, db: Session = Depends(get_db)):
+    if not body.rights_confirmed:
+        raise HTTPException(400, RIGHTS_MSG)
+    try:
+        url = clipping.check_url(body.url)
+    except clipping.ClipError as e:
+        raise HTTPException(400, str(e)) from e
+    permissions.require_quota(db, tenancy.current(db), "clip_projects_per_month", 1)
+    permissions.require_quota(db, tenancy.current(db), "storage_mb", 1)
+    name = Path(url.split("?")[0]).stem or "Linked video"
+    p = ClipProject(title=(body.title or name)[:300], source_type="url", source_url=url, rights_confirmed=True,
+                    status="ingesting", progress="Queued for download")
+    db.add(p)
+    db.commit()
+    worker.enqueue(db, "clip_ingest", {"project_id": p.id}, max_attempts=1)
+    audit(db, "clip_project.link", "clip_project", p.id, {"host": url.split("/")[2]})
+    db.commit()
+    return _project_out(db, p)
+
+
+class ProjectPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+
+
+@router.patch("/clipping/projects/{pid}")
+def patch_project(pid: int, body: ProjectPatch, db: Session = Depends(get_db)):
+    p = db.get(ClipProject, pid) or _404()
+    if body.title:
+        p.title = body.title
+    db.commit()
+    return _project_out(db, p)
+
+
+@router.delete("/clipping/projects/{pid}")
+def delete_project(pid: int, db: Session = Depends(get_db)):
+    """Deletes the source file, analysis and un-rendered candidates. Rendered clips stay in the Content Library."""
+    p = db.get(ClipProject, pid) or _404()
+    if p.status in ("ingesting", "analysing"):
+        raise HTTPException(409, "Wait for the current job to finish")
+    if p.source_path:
+        src = media.abs_path(p.source_path)
+        src.unlink(missing_ok=True)
+        src.with_suffix(".jpg").unlink(missing_ok=True)
+    kept = 0
+    for c in db.query(Clip).filter(Clip.project_id == p.id).all():
+        if c.video_id:
+            kept += 1
+        db.delete(c)
+    db.delete(p)
+    audit(db, "clip_project.delete", "clip_project", pid, {"rendered_kept": kept})
+    db.commit()
+    return {"ok": True, "rendered_videos_kept": kept}
+
+
+class AnalyseIn(BaseModel):
+    use_ai: bool = False
+    confirmed: bool = False
+    rescore: bool = False  # reuse the stored transcript/signals: new settings, no re-transcription, no credits
+    min_len: float | None = Field(default=None, ge=8, le=120)
+    max_len: float | None = Field(default=None, ge=12, le=180)
+    max_clips: int | None = Field(default=None, ge=1, le=20)
+    min_score: float | None = Field(default=None, ge=0, le=95)
+
+
+@router.get("/clipping/projects/{pid}/estimate")
+def analyse_estimate(pid: int, use_ai: bool = False, db: Session = Depends(get_db)):
+    p = db.get(ClipProject, pid) or _404()
+    cfg = get_setting(db, "clipping")
+    ai_usd = clipping.ai_estimate(db, int(cfg["max_clips"]) + 4) if use_ai else 0.0
+    return {"credits": credits.analysis_cost(db, p.duration_s or 0), "balance": credits.balance(db),
+            "ai_available": llm.available(db), "ai_reason": None if llm.available(db) else llm.offline_reason(db),
+            "ai_usd": round(ai_usd, 4), "whisper_model": cfg["whisper_model"],
+            "whisper_installed": bool(clipping.clip_signals.whisper_model_path(cfg["whisper_model"])),
+            "minutes": round((p.duration_s or 0) / 60, 1), "defaults": {k: cfg[k] for k in ("min_len", "max_len", "max_clips", "min_score")}}
+
+
+@router.post("/clipping/projects/{pid}/analyse")
+def analyse(pid: int, body: AnalyseIn, db: Session = Depends(get_db)):
+    p = db.get(ClipProject, pid) or _404()
+    if p.status not in ("ready", "analysed", "failed") or not p.source_path:
+        raise HTTPException(409, f"Project is {p.status}; it can't be analysed right now")
+    settings = {k: v for k, v in body.model_dump().items() if k in ("min_len", "max_len", "max_clips", "min_score") and v is not None}
+    if settings.get("min_len") and settings.get("max_len") and settings["min_len"] >= settings["max_len"]:
+        raise HTTPException(400, "Minimum length must be below maximum length")
+    use_ai = body.use_ai and llm.available(db)
+    if use_ai:
+        cfg = get_setting(db, "clipping")
+        costs.guard(db, clipping.ai_estimate(db, int(settings.get("max_clips", cfg["max_clips"])) + 4),
+                    "Claude ranks clip candidates and writes titles", confirmed=body.confirmed)
+    rescore = body.rescore and bool(p.transcript and p.signals)
+    amount = 0.0 if rescore else credits.analysis_cost(db, p.duration_s or 0)
+    if amount:
+        _credit_guard(lambda: credits.charge(db, amount, "analysis", f"Analyse “{p.title[:60]}” ({(p.duration_s or 0) / 60:.1f} min)",
+                                             "clip_project", p.id))
+    p.settings = {**settings, "use_ai": use_ai}
+    p.status, p.progress, p.error = "analysing", "Queued", None
+    p.credits_charged = (p.credits_charged or 0) + amount
+    db.commit()
+    worker.enqueue(db, "clip_analyse", {"project_id": p.id, "credits": amount, "rescore": rescore,
+                                        "confirmed_ai": body.confirmed or use_ai}, max_attempts=1)
+    return _project_out(db, p)
+
+
+# ---------------------------------------------------------------- clips
+EDIT_KEYS = {
+    "reframe": {"auto", "track", "center", "fit"}, "caption_style": {"pop", "clean", "karaoke", "none"},
+    "caption_position": {"lower", "middle"}, "grade": {"natural", "vivid", "cinematic"},
+}
+EDIT_BOOLS = {"highlight_keywords", "remove_silence", "remove_fillers", "zoom_cuts", "hook_overlay", "progress_bar"}
+
+
+class ClipPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=2000)
+    hashtags: list[str] | None = None
+    hook_text: str | None = Field(default=None, max_length=120)
+    start_s: float | None = Field(default=None, ge=0)
+    end_s: float | None = Field(default=None, ge=0)
+    edit: dict | None = None
+    status: str | None = Field(default=None, pattern="^(candidate|discarded)$")
+
+
+@router.patch("/clipping/clips/{cid}")
+def patch_clip(cid: int, body: ClipPatch, db: Session = Depends(get_db)):
+    c = db.get(Clip, cid) or _404()
+    p = db.get(ClipProject, c.project_id)
+    if body.title is not None:
+        c.title = body.title
+    if body.description is not None:
+        c.description = body.description
+    if body.hashtags is not None:
+        c.hashtags = [("#" + h.lstrip("#")).replace(" ", "") for h in body.hashtags if h.strip("# ")][:10]
+    if body.hook_text is not None:
+        c.hook_text = body.hook_text
+    if any(x is not None for x in (body.title, body.description, body.hashtags, body.hook_text)):
+        c.copy_source = "user"
+    if body.start_s is not None or body.end_s is not None:
+        a = body.start_s if body.start_s is not None else c.start_s
+        b = body.end_s if body.end_s is not None else c.end_s
+        if b - a < 3 or b - a > 180 or b > (p.duration_s or 1e9) + 0.5:
+            raise HTTPException(400, "A clip must be 3–180 s long and inside the source video")
+        c.start_s, c.end_s = round(a, 3), round(b, 3)
+        words = (p.transcript or {}).get("words") or []
+        c.transcript_text = " ".join(w["w"] for w in words if w["s"] >= a - 0.05 and w["e"] <= b + 0.05)
+    if body.edit:
+        e = {**clipping.DEFAULT_EDIT, **(c.edit or {})}
+        for k, v in body.edit.items():
+            if k in EDIT_KEYS:
+                if v not in EDIT_KEYS[k]:
+                    raise HTTPException(400, f"{k} must be one of {sorted(EDIT_KEYS[k])}")
+                e[k] = v
+            elif k in EDIT_BOOLS:
+                e[k] = bool(v)
+            elif k == "max_pause":
+                e[k] = max(0.15, min(1.5, float(v)))
+            elif k in ("trim_start", "trim_end"):
+                e[k] = max(-15.0, min(15.0, float(v)))
+            elif k == "hook_text":
+                e[k] = str(v)[:120]
+        c.edit = e
+    if body.status:
+        c.status = body.status
+    db.commit()
+    return _clip_out(db, c)
+
+
+@router.post("/clipping/clips/{cid}/variations")
+def variations(cid: int, db: Session = Depends(get_db)):
+    c = db.get(Clip, cid) or _404()
+    if c.variant_of:
+        raise HTTPException(400, "Make variations from the original clip")
+    out = clipping.make_variations(db, c)
+    return [_clip_out(db, x) for x in out]
+
+
+@router.get("/clipping/clips/{cid}/plan")
+def clip_plan(cid: int, db: Session = Depends(get_db)):
+    c = db.get(Clip, cid) or _404()
+    p = db.get(ClipProject, c.project_id)
+    try:
+        plan = clip_render.plan_segments(p, c)
+    except clip_render.ClipRenderError as e:
+        raise HTTPException(400, str(e)) from e
+    a, b = plan["window"]
+    return {"output_s": plan["output_s"], "removed_s": plan["removed_s"], "jump_cuts": plan["jump_cuts"],
+            "removed_fillers": plan["removed_fillers"], "window": plan["window"],
+            "reframe": clip_render.choose_reframe(p, c.edit or {}, a, b),
+            "credits": credits.render_cost(db, plan["output_s"]), "balance": credits.balance(db)}
+
+
+@router.post("/clipping/clips/{cid}/render")
+def render(cid: int, db: Session = Depends(get_db)):
+    c = db.get(Clip, cid) or _404()
+    if c.status == "rendering":
+        raise HTTPException(409, "Already rendering")
+    p = db.get(ClipProject, c.project_id)
+    try:
+        plan = clip_render.plan_segments(p, c)
+    except clip_render.ClipRenderError as e:
+        raise HTTPException(400, str(e)) from e
+    amount = credits.render_cost(db, plan["output_s"])
+    permissions.require_quota(db, tenancy.current(db), "renders_per_month", 1)
+    permissions.require_quota(db, tenancy.current(db), "storage_mb", 1)
+    _credit_guard(lambda: credits.charge(db, amount, "clip_render", f"Render clip “{(c.title or '')[:50]}” "
+                                         f"({plan['output_s']:.0f}s)", "clip", c.id))
+    c.status, c.error = "rendering", None
+    db.commit()
+    worker.enqueue(db, "clip_render", {"project_id": p.id, "clip_id": c.id, "credits": amount}, max_attempts=1)
+    return _clip_out(db, c)
+
+
+@router.get("/clipping/clips/{cid}/words")
+def clip_words(cid: int, pad: float = 8.0, db: Session = Depends(get_db)):
+    """Words around the clip (for fine trimming in the editor)."""
+    c = db.get(Clip, cid) or _404()
+    p = db.get(ClipProject, c.project_id)
+    words = (p.transcript or {}).get("words") or []
+    a, b = c.start_s - pad, c.end_s + pad
+    return {"start_s": c.start_s, "end_s": c.end_s,
+            "words": [{"w": w["w"], "s": w["s"], "e": w["e"]} for w in words if a <= w["s"] <= b]}
+
+
+@router.delete("/clipping/clips/{cid}")
+def delete_clip(cid: int, db: Session = Depends(get_db)):
+    c = db.get(Clip, cid) or _404()
+    if c.status == "rendering":
+        raise HTTPException(409, "Wait for the render to finish")
+    db.delete(c)
+    db.commit()
+    return {"ok": True}
+

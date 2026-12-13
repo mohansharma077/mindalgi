@@ -1,0 +1,404 @@
+"use client";
+
+import clsx from "clsx";
+import { Download, Film, Link2, Play, Scissors, Send, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError, fmt, useData } from "@/lib/api";
+import ScheduleModal from "./ScheduleModal";
+import { Badge, Button, Field, Input, Modal, Notice, ScoreRing, Select, StatusBadge, Tabs, Textarea, Toggle, toast } from "./ui";
+
+export const tc = (t: number) => {
+  const s = Math.max(0, t);
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+};
+const BACKEND = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+const TYPE_TONE: Record<string, any> = { Hook: "violet", "Q&A": "teal", Story: "amber", Insight: "teal", Reaction: "rose", Highlight: "amber" };
+
+// ---------------------------------------------------------------- source intake
+function uploadXHR(url: string, form: FormData, onProgress: (p: number) => void): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", url);
+    const t = typeof window !== "undefined" ? localStorage.getItem("vm_token") : null;
+    if (t) x.setRequestHeader("Authorization", `Bearer ${t}`);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => {
+      let d: any = null;
+      try { d = JSON.parse(x.responseText); } catch { d = x.responseText; }
+      if (x.status >= 200 && x.status < 300) resolve(d);
+      else reject(new ApiError(x.status, d?.detail ?? d));
+    };
+    x.onerror = () => reject(new ApiError(0, "network"));
+    x.send(form);
+  });
+}
+
+export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
+  const [mode, setMode] = useState("upload");
+  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [rights, setRights] = useState(false);
+  const [pct, setPct] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const submit = async () => {
+    if (!rights) return toast.error("Please confirm you have the rights to clip this video.");
+    setBusy(true);
+    try {
+      if (mode === "upload") {
+        if (!file) throw new Error("Choose a video file first");
+        const form = new FormData();
+        form.append("file", file);
+        form.append("title", title);
+        form.append("rights_confirmed", "true");
+        setPct(0);
+        let p;
+        try {
+          p = await uploadXHR(`${BACKEND}/api/clipping/projects/upload`, form, setPct);
+        } catch (e: any) {
+          if (e instanceof ApiError && e.status === 0) p = await uploadXHR("/api/clipping/projects/upload", form, setPct);
+          else throw e;
+        }
+        toast.ok("Uploaded — ready to analyse");
+        onCreated(p);
+      } else {
+        const p = await api("/api/clipping/projects/link", { body: { url, title, rights_confirmed: true } });
+        toast.ok("Link accepted — downloading in the background");
+        onCreated(p);
+      }
+      setFile(null); setUrl(""); setTitle(""); setRights(false);
+    } catch (e: any) {
+      toast.error(e.message || String(e));
+    } finally {
+      setBusy(false);
+      setPct(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Tabs value={mode} onChange={setMode} tabs={[{ id: "upload", label: <span className="flex items-center gap-1.5"><Upload className="h-3.5 w-3.5" />Upload file</span> },
+        { id: "link", label: <span className="flex items-center gap-1.5"><Link2 className="h-3.5 w-3.5" />Direct video link</span> }]} />
+      {mode === "upload" ? (
+        <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+          onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}
+          onClick={() => input.current?.click()}
+          className={clsx("flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-10 text-center transition",
+            drag ? "border-teal/60 bg-teal/[0.05]" : "border-line hover:border-white/20")}>
+          <Film className="mb-2 h-7 w-7 text-muted" />
+          <div className="text-sm text-soft">{file ? file.name : "Drop a long video here, or click to choose"}</div>
+          <div className="mt-1 text-xs text-muted">{file ? `${(file.size / 1e6).toFixed(0)} MB` : "MP4, MOV, MKV, WEBM · podcasts, interviews, talks, streams, vlogs"}</div>
+          <input ref={input} type="file" accept="video/*,.mkv" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <Field label="Direct link to a video file" hint="https://…/episode.mp4">
+            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://cdn.example.com/podcast-ep12.mp4" />
+          </Field>
+          <Notice>Links must point straight at a video file (your CDN, cloud storage “direct download” links, a podcast host’s media URL). YouTube, TikTok, Instagram and other platform page links are refused because their terms forbid downloading — export your own original from the platform (e.g. YouTube Studio → Download) and upload it.</Notice>
+        </div>
+      )}
+      <Field label="Title (optional)"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Podcast ep. 12 — sleep science" /></Field>
+      <label className="flex items-start gap-2 text-xs text-soft">
+        <input type="checkbox" className="mt-0.5 accent-violet-500" checked={rights} onChange={(e) => setRights(e.target.checked)} />
+        I own this video or have permission to clip and repost it.
+      </label>
+      {pct !== null && (
+        <div><div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-teal transition-all" style={{ width: `${Math.round(pct * 100)}%` }} /></div>
+          <div className="mt-1 text-[11px] text-muted">{pct < 1 ? `Uploading ${Math.round(pct * 100)}%` : "Reading video…"}</div></div>
+      )}
+      <Button variant="primary" loading={busy} onClick={submit} disabled={mode === "upload" ? !file : url.length < 8}>
+        <Scissors className="h-4 w-4" />{mode === "upload" ? "Upload & prepare" : "Fetch video"}
+      </Button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- moment map
+export function MomentMap({ project, selected, onSelect, onSeek }: { project: any; selected?: number | null; onSelect: (id: number) => void; onSeek: (t: number) => void }) {
+  const dur = project.duration_s || 1;
+  const curve: number[] = project.energy_curve || [];
+  const step = project.energy_step_s || 1;
+  const Wd = 1000, Ht = 70;
+  const pts = curve.map((z, i) => [((i * step) / dur) * Wd, Ht - Math.max(2, Math.min(Ht - 4, ((z + 2.5) / 5) * Ht))]);
+  const area = pts.length ? `M0,${Ht} ${pts.map((p) => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")} L${Wd},${Ht} Z` : "";
+  const clips = (project.clips || []).filter((c: any) => !c.variant_of && c.status !== "discarded");
+  const ticks = Array.from({ length: 7 }, (_, i) => (dur * i) / 6);
+  return (
+    <div className="select-none">
+      <div className="relative h-[92px] cursor-crosshair overflow-hidden rounded-xl border border-line bg-black/30"
+        onClick={(e) => { const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect(); onSeek(((e.clientX - r.left) / r.width) * dur); }}>
+        <svg viewBox={`0 0 ${Wd} ${Ht}`} preserveAspectRatio="none" className="absolute inset-x-0 top-2 h-[70px] w-full">
+          <path d={area} fill="rgba(124,92,255,0.22)" stroke="rgba(124,92,255,0.7)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          {(project.scene_cuts || []).map((t: number, i: number) => <line key={i} x1={(t / dur) * Wd} x2={(t / dur) * Wd} y1={0} y2={6} stroke="rgba(255,255,255,0.25)" vectorEffect="non-scaling-stroke" />)}
+        </svg>
+        {clips.map((c: any) => (
+          <button key={c.id} title={`#${c.rank} ${c.title} (${tc(c.start_s)}–${tc(c.end_s)})`}
+            onClick={(e) => { e.stopPropagation(); onSelect(c.id); }}
+            className={clsx("absolute bottom-1.5 top-1.5 rounded-md border transition",
+              selected === c.id ? "border-teal bg-teal/25" : "border-teal/40 bg-teal/10 hover:bg-teal/20")}
+            style={{ left: `${(c.start_s / dur) * 100}%`, width: `${Math.max(0.6, ((c.end_s - c.start_s) / dur) * 100)}%` }}>
+            <span className="absolute left-1 top-0.5 text-[10px] font-semibold text-teal">#{c.rank}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] text-muted">{ticks.map((t, i) => <span key={i}>{tc(t)}</span>)}</div>
+      <div className="mt-1 text-[11px] text-muted">Purple: loudness vs. the speaker&apos;s own baseline · teal blocks: suggested clips · ticks: scene cuts. Click anywhere to jump the source player there.</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- clip card
+export function ClipCard({ clip, active, onOpen, onPreview, onChanged, variants }: { clip: any; active: boolean; onOpen: () => void; onPreview: () => void; onChanged: () => void; variants: any[] }) {
+  const [busy, setBusy] = useState("");
+  const parts = clip.score_breakdown?.parts || {};
+  const act = async (what: string, fn: () => Promise<any>) => {
+    setBusy(what);
+    try { await fn(); onChanged(); } catch (e: any) { toast.error(e.message); } finally { setBusy(""); }
+  };
+  return (
+    <div className={clsx("glass rounded-2xl p-4 transition", active && "ring-1 ring-teal/50")}>
+      <div className="flex gap-3">
+        <ScoreRing score={clip.score} size={48} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge tone="gray">#{clip.rank}</Badge>
+            {clip.moment_type && <Badge tone={TYPE_TONE[clip.moment_type] || "gray"}>{clip.moment_type}</Badge>}
+            <span className="text-[11px] text-muted">{tc(clip.start_s)}–{tc(clip.end_s)} · {clip.duration_s.toFixed(0)}s</span>
+            {clip.score_breakdown?.percentile != null && <span className="text-[11px] text-muted">· top {Math.max(1, Math.round(100 - clip.score_breakdown.percentile))}% of windows</span>}
+            {clip.status !== "candidate" && <StatusBadge status={clip.status} />}
+            {clip.copy_source === "ai" && <Badge tone="violet"><Sparkles className="h-3 w-3" />Claude</Badge>}
+          </div>
+          <div className="mt-1 truncate text-sm font-medium text-cream">{clip.title}</div>
+          <ul className="mt-1.5 space-y-0.5 text-[11px] text-muted">
+            {(clip.reasons || []).slice(0, 3).map((r: string, i: number) => <li key={i} className="truncate">• {r}</li>)}
+          </ul>
+          <div className="mt-2 grid grid-cols-4 gap-x-3 gap-y-1">
+            {["hook", "payoff", "energy", "substance"].map((k) => parts[k] != null && (
+              <div key={k}><div className="text-[9px] uppercase tracking-wider text-muted">{k}</div>
+                <div className="h-1 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-violet" style={{ width: `${Math.round(parts[k] * 100)}%` }} /></div></div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <Button size="sm" onClick={onPreview}><Play className="h-3.5 w-3.5" />Preview</Button>
+        <Button size="sm" variant="primary" onClick={onOpen}><Wand2 className="h-3.5 w-3.5" />Edit & render</Button>
+        {!clip.variant_of && <Button size="sm" loading={busy === "var"} onClick={() => act("var", async () => { const v = await api(`/api/clipping/clips/${clip.id}/variations`, { method: "POST" }); toast.ok(`${v.length} variation(s) created`); })}>Variations</Button>}
+        <Button size="sm" variant="ghost" loading={busy === "del"} onClick={() => act("del", () => clip.variant_of ? api(`/api/clipping/clips/${clip.id}`, { method: "DELETE" }) : api(`/api/clipping/clips/${clip.id}`, { method: "PATCH", body: { status: "discarded" } }))}>
+          <Trash2 className="h-3.5 w-3.5" />{clip.variant_of ? "Delete" : "Discard"}
+        </Button>
+      </div>
+      {variants.length > 0 && (
+        <div className="mt-3 space-y-1.5 border-t border-line pt-3">
+          {variants.map((v) => (
+            <div key={v.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-1.5 text-xs">
+              <span className="truncate"><span className="text-teal">{v.variant_label}</span> · {tc(v.start_s)}–{tc(v.end_s)} ({v.duration_s.toFixed(0)}s) · {v.edit?.caption_style} captions</span>
+              <span className="flex shrink-0 items-center gap-1.5">{v.status !== "candidate" && <StatusBadge status={v.status} />}
+                <VariantOpen clip={v} /></span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+let openEditor: ((id: number) => void) | null = null;
+export function registerEditorOpener(f: typeof openEditor) { openEditor = f; }
+function VariantOpen({ clip }: { clip: any }) {
+  return <button className="text-violet hover:underline" onClick={() => openEditor?.(clip.id)}>open</button>;
+}
+
+// ---------------------------------------------------------------- source preview player
+export function SourcePlayer({ src, range, seekTo, onTime }: { src: string; range: [number, number] | null; seekTo: number | null; onTime?: (t: number) => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !range) return;
+    v.currentTime = range[0];
+    v.play().catch(() => {});
+  }, [range]);
+  useEffect(() => {
+    const v = ref.current;
+    if (v && seekTo != null) v.currentTime = seekTo;
+  }, [seekTo]);
+  return (
+    <video ref={ref} src={src} controls preload="metadata" className="aspect-video w-full rounded-xl bg-black"
+      onTimeUpdate={(e) => {
+        const t = (e.target as HTMLVideoElement).currentTime;
+        onTime?.(t);
+        if (range && t >= range[1]) (e.target as HTMLVideoElement).pause();
+      }} />
+  );
+}
+
+// ---------------------------------------------------------------- clip editor
+const CAPTION_STYLES = [["pop", "Pop", "Bold caps, current word pops in yellow"], ["clean", "Clean", "Boxed sentence case, violet highlight"],
+  ["karaoke", "Karaoke", "Words fill as they are spoken"], ["none", "None", "No captions"]];
+
+export function ClipEditor({ clipId, project, open, onClose, onChanged }: { clipId: number | null; project: any; open: boolean; onClose: () => void; onChanged: () => void }) {
+  const clip = (project?.clips || []).find((c: any) => c.id === clipId);
+  const [tab, setTab] = useState("edit");
+  const [f, setF] = useState<any>(null);
+  const [busy, setBusy] = useState("");
+  const [schedule, setSchedule] = useState(false);
+  const { data: plan, reload: reloadPlan } = useData<any>(open && clipId ? `/api/clipping/clips/${clipId}/plan` : null);
+  useEffect(() => {
+    if (clip && (!f || f.id !== clip.id)) {
+      setF({ id: clip.id, title: clip.title || "", description: clip.description || "", hashtags: (clip.hashtags || []).join(" "),
+        hook_text: clip.hook_text || "", edit: { ...(clip.edit || {}) } });
+    }
+  }, [clip, f]);
+  if (!clip || !f) return null;
+  const e = f.edit;
+  const setE = (k: string, v: any) => setF({ ...f, edit: { ...e, [k]: v } });
+  const saveAll = async (quiet = false) => {
+    await api(`/api/clipping/clips/${clip.id}`, { method: "PATCH", body: {
+      title: f.title, description: f.description, hook_text: f.hook_text,
+      hashtags: f.hashtags.split(/[\s,]+/).filter(Boolean), edit: { ...e, hook_text: f.hook_text } } });
+    if (!quiet) toast.ok("Saved");
+    onChanged();
+    reloadPlan();
+  };
+  const render = async () => {
+    setBusy("render");
+    try {
+      await saveAll(true);
+      await api(`/api/clipping/clips/${clip.id}/render`, { method: "POST" });
+      toast.ok("Rendering — this takes about a minute per 30 s of clip");
+      onChanged();
+    } catch (err: any) {
+      toast.error(err?.detail?.message || err.message);
+    } finally { setBusy(""); }
+  };
+  const nudge = (k: "trim_start" | "trim_end", d: number) => setE(k, Math.round(((e[k] || 0) + d) * 10) / 10);
+  const v = clip.video;
+  const rendering = clip.status === "rendering";
+  return (
+    <Modal open={open} onClose={onClose} title={`Clip #${clip.rank}${clip.variant_label ? ` · ${clip.variant_label}` : ""} — ${tc(clip.start_s)}–${tc(clip.end_s)}`} wide>
+      <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
+        <div className="space-y-3">
+          {v?.url ? (
+            <>
+              <video key={v.url} src={v.url} controls className="mx-auto aspect-[9/16] max-h-[64vh] w-full max-w-[340px] rounded-xl bg-black" />
+              <div className="flex flex-wrap gap-1.5">
+                <a href={v.url} download><Button size="sm"><Download className="h-3.5 w-3.5" />Download MP4</Button></a>
+                <Button size="sm" variant="primary" onClick={() => setSchedule(true)} disabled={!v.validation?.ok}><Send className="h-3.5 w-3.5" />Publish to TikTok</Button>
+              </div>
+              <div className="text-[11px] text-muted">{v.duration_s?.toFixed(1)}s · 1080×1920 · {v.validation?.ok ? "passed checks" : "failed checks"} · {v.edit_profile?.reframe} reframe · {v.edit_profile?.jump_cuts} jump cuts · {v.edit_profile?.removed_s}s of pauses removed</div>
+            </>
+          ) : (
+            <div className="mx-auto flex aspect-[9/16] max-h-[64vh] w-full max-w-[340px] flex-col items-center justify-center rounded-xl border border-dashed border-line bg-black/30 p-6 text-center text-xs text-muted">
+              {rendering ? <><div className="mb-2 h-6 w-6 animate-spin rounded-full border-2 border-teal border-t-transparent" />Rendering… {clip.job?.progress || ""}</>
+                : clip.status === "failed" ? <span className="text-rose">Render failed: {clip.error}</span>
+                : <>Not rendered yet.<br />Preview the raw moment with “Preview” on the card, adjust the edit here, then render.</>}
+            </div>
+          )}
+          {rendering && v?.url && <Notice>Re-rendering with your latest changes…</Notice>}
+        </div>
+        <div className="min-w-0">
+          <Tabs value={tab} onChange={setTab} tabs={[{ id: "edit", label: "Edit" }, { id: "copy", label: "Title & caption" }, { id: "why", label: "Why this clip" }]} />
+          {tab === "edit" && (
+            <div className="mt-4 space-y-4">
+              <div>
+                <div className="mb-1.5 text-xs font-medium text-soft">Captions</div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {CAPTION_STYLES.map(([id, label, hint]) => (
+                    <button key={id} title={hint} onClick={() => setE("caption_style", id)}
+                      className={clsx("rounded-lg border px-2 py-2 text-xs", e.caption_style === id ? "border-violet/60 bg-violet/10 text-cream" : "border-line text-muted hover:border-white/20")}>{label}</button>
+                  ))}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-4">
+                  <Toggle checked={e.highlight_keywords} onChange={(x) => setE("highlight_keywords", x)} label="Highlight keywords" />
+                  <Toggle checked={e.caption_position === "middle"} onChange={(x) => setE("caption_position", x ? "middle" : "lower")} label="Centre captions" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Framing (9:16)">
+                  <Select value={e.reframe} onChange={(x) => setE("reframe", x.target.value)}>
+                    <option value="auto">Auto (track speaker / fit wide shots)</option>
+                    <option value="track">Track speaker</option>
+                    <option value="center">Centre crop</option>
+                    <option value="fit">Fit with blurred background</option>
+                  </Select>
+                </Field>
+                <Field label="Look">
+                  <Select value={e.grade} onChange={(x) => setE("grade", x.target.value)}>
+                    <option value="natural">Natural</option><option value="vivid">Vivid</option><option value="cinematic">Cinematic</option>
+                  </Select>
+                </Field>
+              </div>
+              <div className="space-y-2">
+                <Toggle checked={e.remove_silence} onChange={(x) => setE("remove_silence", x)} label="Remove silences (jump cuts at pauses)" />
+                {e.remove_silence && (
+                  <div className="flex items-center gap-3 pl-1 text-xs text-muted">Keep pauses up to
+                    <input type="range" min={0.15} max={1.2} step={0.05} value={e.max_pause} onChange={(x) => setE("max_pause", Number(x.target.value))} className="accent-violet-500" />
+                    <span className="w-10 text-cream">{Number(e.max_pause).toFixed(2)}s</span></div>
+                )}
+                <Toggle checked={e.remove_fillers} onChange={(x) => setE("remove_fillers", x)} label="Cut filler words (um, uh)" />
+                <Toggle checked={e.zoom_cuts} onChange={(x) => setE("zoom_cuts", x)} label="Punch-in zoom on every jump cut" />
+                <Toggle checked={e.hook_overlay} onChange={(x) => setE("hook_overlay", x)} label="Hook title card (first 3 s)" />
+                <Toggle checked={e.progress_bar} onChange={(x) => setE("progress_bar", x)} label="Progress bar" />
+              </div>
+              <div>
+                <div className="mb-1.5 text-xs font-medium text-soft">Trim (snaps to the nearest word)</div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="w-12 text-muted">Start</span>
+                  {[-2, -0.5, 0.5, 2].map((d) => <Button key={d} size="sm" onClick={() => nudge("trim_start", d)}>{d > 0 ? "+" : ""}{d}s</Button>)}
+                  <span className="text-cream">{tc(clip.start_s + (e.trim_start || 0))} ({e.trim_start > 0 ? "+" : ""}{e.trim_start || 0}s)</span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="w-12 text-muted">End</span>
+                  {[-2, -0.5, 0.5, 2].map((d) => <Button key={d} size="sm" onClick={() => nudge("trim_end", d)}>{d > 0 ? "+" : ""}{d}s</Button>)}
+                  <span className="text-cream">{tc(clip.end_s + (e.trim_end || 0))} ({e.trim_end > 0 ? "+" : ""}{e.trim_end || 0}s)</span>
+                </div>
+              </div>
+              {plan && (
+                <div className="rounded-xl border border-line bg-black/20 px-4 py-3 text-xs text-muted">
+                  Cut plan (saved settings): <span className="text-cream">{plan.output_s}s</span> output from {(plan.window[1] - plan.window[0]).toFixed(1)}s ·
+                  {" "}{plan.jump_cuts} jump cuts · {plan.removed_s}s of pauses removed{plan.removed_fillers ? ` · ${plan.removed_fillers} filler words cut` : ""} · framing: {plan.reframe}
+                  <div className="mt-1">Render cost: <span className="text-amber">{plan.credits} credits</span> (balance {plan.balance})</div>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => saveAll()}>Save</Button>
+                <Button variant="primary" loading={busy === "render"} disabled={rendering} onClick={render}><Scissors className="h-4 w-4" />{v ? "Re-render" : "Render clip"}</Button>
+              </div>
+            </div>
+          )}
+          {tab === "copy" && (
+            <div className="mt-4 space-y-3">
+              <Field label="Title" hint={`${f.title.length}/100`}><Input value={f.title} onChange={(x) => setF({ ...f, title: x.target.value })} /></Field>
+              <Field label="On-screen hook (first 3 s)"><Input value={f.hook_text} onChange={(x) => setF({ ...f, hook_text: x.target.value })} /></Field>
+              <Field label="TikTok description" hint={`${f.description.length}/2200`}><Textarea rows={4} value={f.description} onChange={(x) => setF({ ...f, description: x.target.value })} /></Field>
+              <Field label="Hashtags"><Input value={f.hashtags} onChange={(x) => setF({ ...f, hashtags: x.target.value })} /></Field>
+              <div className="text-[11px] text-muted">Written {clip.copy_source === "ai" ? "by Claude from the clip transcript" : clip.copy_source === "user" ? "by you" : "from the clip's own words (rule-based)"}. Check it says only what the clip actually shows.</div>
+              <Button variant="primary" onClick={() => saveAll()}>Save copy</Button>
+            </div>
+          )}
+          {tab === "why" && (
+            <div className="mt-4 space-y-3 text-xs">
+              <ul className="space-y-1 text-soft">{(clip.reasons || []).map((r: string, i: number) => <li key={i}>• {r}</li>)}</ul>
+              <div className="grid grid-cols-3 gap-2">
+                {Object.entries(clip.score_breakdown?.parts || {}).map(([k, val]: any) => (
+                  <div key={k} className="rounded-lg bg-black/20 px-3 py-2"><div className="text-[10px] uppercase tracking-wider text-muted">{k}</div>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-teal" style={{ width: `${Math.round(val * 100)}%` }} /></div></div>
+                ))}
+              </div>
+              {clip.score_breakdown?.ai && <Notice>Claude rated this {clip.score_breakdown.ai.virality}/10: {clip.score_breakdown.ai.why}</Notice>}
+              <div className="rounded-xl border border-line bg-black/20 p-3 leading-relaxed text-muted">{clip.transcript_text}</div>
+            </div>
+          )}
+        </div>
+      </div>
+      <ScheduleModal open={schedule} onClose={(created) => { setSchedule(false); if (created) toast.ok("Queued — approve it in the Publishing Calendar"); }}
+        video={v ? { id: v.id, title: f.title, caption: f.description || f.title, hashtags: f.hashtags.split(/[\s,]+/).filter(Boolean), ai_generated: false } : null} />
+    </Modal>
+  );
+}
+
+export { fmt };

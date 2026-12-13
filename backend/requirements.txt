@@ -1,0 +1,19 @@
+fastapi>=0.124
+uvicorn[standard]>=0.38
+sqlalchemy>=2.0.36
+pydantic-settings>=2.6
+python-dotenv>=1.0
+cryptography>=46
+httpx>=0.28
+anthropic>=2.20
+pillow>=11
+numpy>=2.1
+imageio-ffmpeg>=0.6
+python-multipart>=0.0.18
+pyttsx3>=2.98
+pytest>=8
+piper-tts>=1.9  # local neural TTS (GPL-3.0 engine); voice models in data/voices
+faster-whisper>=1.2  # local speech-to-text with word timestamps (Clipping Studio)
+opencv-python-headless>=4.10,<5  # face/saliency tracking for 9:16 reframing (4.x ships Haar cascades)
+stripe==17.1.0
+argon2-cffi==25.1.0
