@@ -15,6 +15,11 @@ top to bottom; each item says why it matters.
   On Windows, add it to **Task Scheduler** as a daily task (Program: `backend\.venv\Scripts\python.exe`,
   Arguments: `-m app.manage backup --to D:\ViralMindBackups`, Start in: the `backend` folder).
   Put the folder on a different disk or a synced drive. A backup on the same disk doesn't survive a disk failure.
+
+  **On this PC it's already scheduled:** the Task Scheduler task "ViralMind daily backup" runs daily at 13:00,
+  or as soon as you sign in if the PC was off at that time. It writes to `backend/data/backups`, which OneDrive
+  syncs to the cloud, and logs to `backup.log` there. A short console window may flash while it runs. To check
+  it: Task Scheduler → Task Scheduler Library → ViralMind daily backup → Last Run Result (0x0 means it worked).
 - [ ] **Keep a separate, safe copy of the encryption key**, `backend/data/.master_key` (or set
   `VIRALMIND_MASTER_KEY`). It isn't in the database backups on purpose. Without it, a restored database can't
   read any saved API key, email password or TikTok connection. Store it in a password manager, not next to the
