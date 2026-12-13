@@ -102,6 +102,25 @@ class PubIn(BaseModel):
     mode: str | None = Field(default=None, pattern="^(direct|draft|manual)$")
     privacy_level: str | None = Field(default=None, pattern="^(PUBLIC_TO_EVERYONE|MUTUAL_FOLLOW_FRIENDS|FOLLOWER_OF_CREATOR|SELF_ONLY)$")
     ai_disclosure: bool | None = None
+    # TikTok's Direct Post rules: interactions start switched off and the creator turns them on.
+    allow_comment: bool = False
+    allow_duet: bool = False
+    allow_stitch: bool = False
+    commercial: bool = False
+    brand_organic: bool = False   # promotes the creator's own brand -> "Promotional content"
+    brand_content: bool = False   # promotes a third party -> "Paid partnership"
+
+
+def check_direct_post(mode: str | None, privacy: str | None, commercial: bool, organic: bool, branded: bool) -> None:
+    """TikTok's Direct Post UX rules, enforced on the server too."""
+    if mode != "direct":
+        return
+    if not privacy:
+        raise HTTPException(400, "Choose who can see this post. TikTok requires you to pick it; there's no default.")
+    if commercial and not (organic or branded):
+        raise HTTPException(400, "You need to indicate if your content promotes yourself, a third party, or both.")
+    if branded and privacy == "SELF_ONLY":
+        raise HTTPException(400, "Branded content visibility cannot be set to private.")
 
 
 @router.post("/publications")
@@ -110,12 +129,17 @@ def create_pub(body: PubIn, db: Session = Depends(get_db)):
     if not v:
         raise HTTPException(404, "Video not found")
     sched = _utc_naive(body.scheduled_at)
+    check_direct_post(body.mode, body.privacy_level, body.commercial, body.brand_organic, body.brand_content)
     from .. import tenancy
     from ..services import permissions
 
     permissions.require_quota(db, tenancy.current(db), "publishes_per_day", 1)
     p = publishing.create(db, v, caption=body.caption, hashtags=body.hashtags, scheduled_at=sched, mode=body.mode,
-                          privacy_level=body.privacy_level, ai_disclosure=body.ai_disclosure)
+                          privacy_level=body.privacy_level, ai_disclosure=body.ai_disclosure,
+                          interactions={"disable_comment": not body.allow_comment, "disable_duet": not body.allow_duet,
+                                        "disable_stitch": not body.allow_stitch},
+                          brand_organic=body.commercial and body.brand_organic,
+                          brand_content=body.commercial and body.brand_content)
     return _pub(db, p)
 
 
@@ -124,8 +148,13 @@ class PubPatch(BaseModel):
     hashtags: list[str] | None = None
     scheduled_at: datetime | None = None
     mode: str | None = Field(default=None, pattern="^(direct|draft|manual)$")
-    privacy_level: str | None = None
+    privacy_level: str | None = Field(default=None, pattern="^(PUBLIC_TO_EVERYONE|MUTUAL_FOLLOW_FRIENDS|FOLLOWER_OF_CREATOR|SELF_ONLY)$")
     ai_disclosure: bool | None = None
+    disable_comment: bool | None = None
+    disable_duet: bool | None = None
+    disable_stitch: bool | None = None
+    brand_organic: bool | None = None
+    brand_content: bool | None = None
 
 
 @router.patch("/publications/{pid}")
@@ -136,9 +165,12 @@ def patch_pub(pid: int, body: PubPatch, db: Session = Depends(get_db)):
     data = body.model_dump(exclude_none=True)
     if "scheduled_at" in data:
         data["scheduled_at"] = _utc_naive(data["scheduled_at"])
+    if (data.get("brand_content", p.brand_content) and data.get("privacy_level", p.privacy_level) == "SELF_ONLY"
+            and data.get("mode", p.mode) == "direct"):
+        raise HTTPException(400, "Branded content visibility cannot be set to private.")
     for k, v in data.items():
         setattr(p, k, v)
-    if p.status == "scheduled" and ("caption" in data or "mode" in data):
+    if p.status == "scheduled" and set(data) - {"scheduled_at"}:
         p.status, p.approved = "awaiting_approval", False  # material change -> re-approve
     audit(db, "publication.update", "publication", p.id, {"fields": list(data)})
     db.commit()

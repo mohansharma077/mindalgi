@@ -285,6 +285,11 @@ class Publication(TenantMixin, Base, TimestampMixin):
     privacy_level: Mapped[str] = mapped_column(String(40), default="SELF_ONLY")
     mode: Mapped[str] = mapped_column(String(20), default="draft")  # direct|draft|manual
     disable_comment: Mapped[bool] = mapped_column(Boolean, default=False)
+    disable_duet: Mapped[bool] = mapped_column(Boolean, default=True)
+    disable_stitch: Mapped[bool] = mapped_column(Boolean, default=True)
+    # TikTok commercial content disclosure: promoting yourself / a third party (paid partnership)
+    brand_organic: Mapped[bool] = mapped_column(Boolean, default=False)
+    brand_content: Mapped[bool] = mapped_column(Boolean, default=False)
     ai_disclosure: Mapped[bool] = mapped_column(Boolean, default=True)
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
     status: Mapped[str] = mapped_column(String(30), default="awaiting_approval", index=True)

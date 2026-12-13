@@ -64,6 +64,8 @@ _NEW_COLUMNS = {
                       "user_id": "INTEGER"},
     "users": {"role": "VARCHAR(20) DEFAULT 'USER'", "deleted_at": "DATETIME", "email_verified_at": "DATETIME"},
     "plans": {"entitlements": "JSON", "limits": "JSON"},
+    "publications": {"disable_duet": "BOOLEAN DEFAULT 1", "disable_stitch": "BOOLEAN DEFAULT 1",
+                     "brand_organic": "BOOLEAN DEFAULT 0", "brand_content": "BOOLEAN DEFAULT 0"},
 }
 # Tables that became workspace-owned (multi-account SaaS). Existing rows are adopted by the first account.
 TENANT_TABLES = ["audit_logs", "notifications", "usage_records", "jobs", "research_cycles", "trend_signals", "ideas",

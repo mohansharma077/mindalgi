@@ -1,0 +1,79 @@
+# Going live
+
+What to change before real users (and TikTok's reviewers) use ViralMind on the internet. Work through it
+top to bottom; each item says why it matters.
+
+## 1. Before anything else: backups
+
+- [ ] **Back up the database on a schedule.** From `backend`:
+
+  ```powershell
+  .venv\Scripts\python -m app.manage backup --to D:\ViralMindBackups --keep 14
+  ```
+
+  It copies the database consistently while the app is running, checks the copy, and keeps the newest 14.
+  On Windows, add it to **Task Scheduler** as a daily task (Program: `backend\.venv\Scripts\python.exe`,
+  Arguments: `-m app.manage backup --to D:\ViralMindBackups`, Start in: the `backend` folder).
+  Put the folder on a different disk or a synced drive. A backup on the same disk doesn't survive a disk failure.
+- [ ] **Keep a separate, safe copy of the encryption key**, `backend/data/.master_key` (or set
+  `VIRALMIND_MASTER_KEY`). It isn't in the database backups on purpose. Without it, a restored database can't
+  read any saved API key, email password or TikTok connection. Store it in a password manager, not next to the
+  backups.
+- [ ] **Media** (`backend/data/media`) holds rendered videos. Back it up too if you'd want them after a disk
+  failure. They are large, so a weekly copy is usually enough.
+
+## 2. Hosting
+
+- [ ] **A server that stays on.** The worker inside the backend publishes scheduled posts and polls TikTok, so
+  nothing scheduled happens while the backend is off. Run **one** backend process: rate limits and the worker
+  are in-memory, per process.
+- [ ] **Your own domain with HTTPS** in front of both apps (Caddy or nginx, or a Cloudflare Tunnel). Only the
+  frontend needs to be public. It forwards `/api/*` to the backend, so keep the backend on `127.0.0.1:8000`.
+- [ ] **The proxy must overwrite `X-Forwarded-For`, not append to it**, e.g. nginx
+  `proxy_set_header X-Forwarded-For $remote_addr;`. The sign-in rate limits use the first address in that
+  header. An appended header would let a visitor send a fake address and dodge the limits.
+- [ ] **Build the frontend for production**: `npm run build`, then `npm run start`, not `npm run dev`.
+  Production builds don't ship source maps.
+
+## 3. Settings (`backend/.env`)
+
+- [ ] `ENVIRONMENT=production`: makes the session cookie `Secure` (HTTPS only).
+- [ ] `FRONTEND_ORIGIN=https://yourdomain.com`: used in email links (confirm, reset) and redirects.
+- [ ] `PUBLIC_BACKEND_URL=https://yourdomain.com`: used for the TikTok and Stripe callback URLs.
+- [ ] Restart the backend after editing `.env`.
+
+## 4. Email from your domain
+
+- [ ] Switch from Gmail to a transactional email service (Brevo, Postmark, Amazon SES, Resend…) and send from
+  an address like `ViralMind <no-reply@yourdomain.com>`. Gmail caps you at about 500 emails a day, and other
+  providers treat mail sent through a personal Gmail account as less trustworthy.
+- [ ] In your domain's DNS, add the **SPF**, **DKIM** and **DMARC** records the provider gives you. Without
+  them, confirmation emails tend to land in spam.
+- [ ] Enter the new server, username, key and From address in **Admin → Integrations → Email**, then press **Test**.
+- [ ] Sign up with a spare address and check that the confirmation and password-reset emails arrive.
+
+## 5. Pages TikTok, Stripe and the law expect
+
+- [ ] **Terms of Service** and **Privacy Policy** pages, linked in the site footer so they're visible without
+  opening a menu. TikTok's review requires both, and Stripe expects them. ViralMind doesn't include these
+  because they're legal documents for your business: write them with a generator you trust or a lawyer. They
+  need to cover the data ViralMind stores: account email, TikTok profile and video stats, uploaded media, and
+  payment records held by Stripe.
+- [ ] A real home page that describes the product. TikTok rejects a site that is only a login page.
+
+## 6. Integrations on the live domain
+
+- [ ] **TikTok:** add `https://yourdomain.com/api/tiktok/callback` as the redirect URI and verify your URLs
+  in the developer portal, then submit for review. See `docs/TIKTOK_SETUP.md` §5.
+- [ ] **Stripe:** test the full flow with **test keys** first (Admin → Integrations → Stripe → Test shows
+  "test" or "live" mode). Then add a webhook endpoint `https://yourdomain.com/api/billing/webhook`, save its
+  signing secret, and only then switch to live keys.
+- [ ] **Anthropic:** make sure the account has credits and a monthly limit you're comfortable with, then turn AI
+  generation on in Settings. The studio's own budget caps still apply.
+
+## 7. Final checks
+
+- [ ] Sign up and confirm the email, sign in, use forgot password, and sign out, all on the live domain.
+- [ ] As a normal user, open `/admin`: it must refuse.
+- [ ] Run `python -m app.manage backup` once by hand and open the file to check it's there.
+- [ ] Keep `git` up to date: commit after each change, so you can always roll back.

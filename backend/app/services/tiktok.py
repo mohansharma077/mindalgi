@@ -242,7 +242,9 @@ def _chunk_plan(size: int) -> tuple[int, int]:
 
 
 def upload_video(db: Session, *, path: str, caption: str, mode: str, privacy_level: str = "SELF_ONLY",
-                 disable_comment: bool = False, is_aigc: bool = True, cover_ms: int = 600) -> str:
+                 disable_comment: bool = True, disable_duet: bool = True, disable_stitch: bool = True,
+                 brand_organic: bool = False, brand_content: bool = False, duration_s: float | None = None,
+                 is_aigc: bool = True, cover_ms: int = 600) -> str:
     """mode='direct' (video.publish) or 'draft' (video.upload -> creator's inbox). Returns publish_id."""
     acc = get_account(db)
     if not acc:
@@ -262,9 +264,19 @@ def upload_video(db: Session, *, path: str, caption: str, mode: str, privacy_lev
         opts = info.get("privacy_level_options") or []
         if opts and privacy_level not in opts:
             raise TikTokError(f"Privacy level {privacy_level} not allowed for this account; options: {opts}", "privacy")
-        body = {"post_info": {"title": caption[:2200], "privacy_level": privacy_level, "disable_comment": disable_comment,
-                              "disable_duet": False, "disable_stitch": False, "video_cover_timestamp_ms": cover_ms,
-                              "brand_content_toggle": False, "brand_organic_toggle": False, "is_aigc": is_aigc},
+        limit = info.get("max_video_post_duration_sec")
+        if limit and duration_s and duration_s > limit:
+            raise TikTokError(f"This video is {duration_s:.0f}s; this TikTok account can post up to {limit}s.", "duration")
+        if brand_content and privacy_level == "SELF_ONLY":
+            raise TikTokError("Branded content visibility cannot be set to private.", "privacy")
+        body = {"post_info": {"title": caption[:2200], "privacy_level": privacy_level,
+                              # an interaction the creator has turned off in TikTok stays off
+                              "disable_comment": disable_comment or bool(info.get("comment_disabled")),
+                              "disable_duet": disable_duet or bool(info.get("duet_disabled")),
+                              "disable_stitch": disable_stitch or bool(info.get("stitch_disabled")),
+                              "video_cover_timestamp_ms": cover_ms,
+                              "brand_content_toggle": brand_content, "brand_organic_toggle": brand_organic,
+                              "is_aigc": is_aigc},
                 "source_info": source}
         init = _call(db, acc, "POST", "/post/publish/video/init/", json=body)
     else:

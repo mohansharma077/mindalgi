@@ -6,6 +6,7 @@
     .venv\\Scripts\\python -m app.manage promote --email existing@company.com
     .venv\\Scripts\\python -m app.manage demote --email someone@company.com
     .venv\\Scripts\\python -m app.manage reset-password --email you@company.com
+    .venv\\Scripts\\python -m app.manage backup [--to D:\\Backups] [--keep 14]
 
 Passwords are typed at a hidden prompt (or read from VIRALMIND_ADMIN_PASSWORD for unattended setup) and never
 passed as a command-line argument, so they don't end up in shell history. Every change is audit-logged.
@@ -40,6 +41,42 @@ def _find(db, email: str) -> User:
     return u
 
 
+def _backup(to: str | None, keep: int) -> int:
+    """Online SQLite backup (consistent even while the server is writing), checked before old copies are pruned."""
+    import sqlite3
+    from datetime import datetime
+    from pathlib import Path
+
+    from .config import DATA_DIR, get_settings
+
+    url = get_settings().database_url
+    if not url.startswith("sqlite:///"):
+        print("This database isn't SQLite: back it up with your database's own tool (e.g. pg_dump).", file=sys.stderr)
+        return 1
+    src = Path(url.removeprefix("sqlite:///"))
+    folder = Path(to) if to else DATA_DIR / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"viralmind-{datetime.now():%Y%m%d-%H%M%S}.db"
+    s, d = sqlite3.connect(src), sqlite3.connect(dest)
+    try:
+        s.backup(d)
+        ok = d.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        d.close()
+        s.close()
+    if not ok:
+        dest.unlink(missing_ok=True)
+        print("Backup failed its integrity check and was deleted. Older backups were kept.", file=sys.stderr)
+        return 1
+    old = sorted(folder.glob("viralmind-*.db"))[:-max(1, keep)]
+    for f in old:
+        f.unlink()
+    print(f"Backed up to {dest} ({dest.stat().st_size // 1024} KB). Removed {len(old)} older backup(s).")
+    print("The encryption key is NOT in this file: keep a separate copy of backend/data/.master_key "
+          "(or VIRALMIND_MASTER_KEY), or saved API keys can't be read after a restore.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m app.manage", description="Manage ViralMind platform admins.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -53,7 +90,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list-admins", help="List ADMIN accounts")
     sub.add_parser("reset-password", help="Set a new password for an account (signs it out everywhere)") \
         .add_argument("--email", required=True)
+    b = sub.add_parser("backup", help="Copy the database safely while the app runs; keeps the newest N copies")
+    b.add_argument("--to", default=None, help="Folder for backups (default backend/data/backups)")
+    b.add_argument("--keep", type=int, default=14, help="How many backups to keep (default 14)")
     args = ap.parse_args(argv)
+    if args.cmd == "backup":
+        return _backup(args.to, args.keep)
 
     init_db()
     db = SessionLocal()

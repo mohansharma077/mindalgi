@@ -178,3 +178,50 @@ def test_piper_voice_is_licensed_and_speaks():
     assert voice.piper_voice_for("calm_narrator_f") is None  # no commercially-licensed female Piper voice registered
     data, ext, _, lic = voice.piper_tts("Testing one two.", "calm_narrator_m")
     assert ext == "wav" and len(data) > 10000 and "CC0" in lic
+
+
+def test_direct_post_follows_tiktok_ux_rules(db, monkeypatch, tmp_path):
+    """Direct Post: privacy must be chosen, interactions default off, creator settings win, disclosure is sent."""
+    from fastapi import HTTPException
+
+    from app.routers.distribution import check_direct_post
+
+    with pytest.raises(HTTPException, match="no default"):
+        check_direct_post("direct", None, False, False, False)
+    with pytest.raises(HTTPException, match="yourself, a third party, or both"):
+        check_direct_post("direct", "PUBLIC_TO_EVERYONE", True, False, False)
+    with pytest.raises(HTTPException, match="cannot be set to private"):
+        check_direct_post("direct", "SELF_ONLY", True, False, True)
+    check_direct_post("draft", None, False, False, False)  # rules only apply to Direct Post
+
+    acc = TikTokAccount(open_id="o2", scopes="video.publish", access_token_enc="x")
+    db.add(acc)
+    db.commit()
+    sent = {}
+    info = {"creator_nickname": "Tess", "privacy_level_options": ["PUBLIC_TO_EVERYONE", "SELF_ONLY"],
+            "comment_disabled": True, "duet_disabled": False, "stitch_disabled": False, "max_video_post_duration_sec": 60}
+    monkeypatch.setattr(tiktok, "creator_info", lambda db, acc: info)
+
+    def call(db, acc, method, path, json=None):
+        sent["body"] = json
+        return {"upload_url": "https://upload.example/x", "publish_id": "p1"}
+
+    monkeypatch.setattr(tiktok, "_call", call)
+    monkeypatch.setattr(tiktok.httpx, "put", lambda *a, **k: _R(201))
+    f = tmp_path / "v.mp4"
+    f.write_bytes(b"0" * 1000)
+    try:
+        tiktok.upload_video(db, path=str(f), caption="c", mode="direct", privacy_level="PUBLIC_TO_EVERYONE",
+                            disable_comment=False, disable_duet=False, disable_stitch=True,
+                            brand_organic=True, brand_content=False, duration_s=30)
+        pi = sent["body"]["post_info"]
+        assert pi["disable_comment"] is True  # creator turned comments off in TikTok: stays off
+        assert pi["disable_duet"] is False and pi["disable_stitch"] is True
+        assert pi["brand_organic_toggle"] is True and pi["brand_content_toggle"] is False
+        with pytest.raises(tiktok.TikTokError, match="up to 60s"):
+            tiktok.upload_video(db, path=str(f), caption="c", mode="direct", privacy_level="SELF_ONLY", duration_s=90)
+        with pytest.raises(tiktok.TikTokError, match="cannot be set to private"):
+            tiktok.upload_video(db, path=str(f), caption="c", mode="direct", privacy_level="SELF_ONLY", brand_content=True)
+    finally:
+        db.delete(acc)
+        db.commit()

@@ -31,7 +31,8 @@ def notify(db: Session, title: str, body: str = "", level: str = "info", link: s
 
 
 def create(db: Session, video: Video, *, caption: str, hashtags: list[str], scheduled_at: datetime | None,
-           mode: str | None = None, privacy_level: str | None = None, ai_disclosure: bool | None = None) -> Publication:
+           mode: str | None = None, privacy_level: str | None = None, ai_disclosure: bool | None = None,
+           interactions: dict | None = None, brand_organic: bool = False, brand_content: bool = False) -> Publication:
     if video.status not in ("rendered", "approved"):
         raise PublishError("Only rendered videos can be queued for publishing")
     if not (video.validation or {}).get("ok"):
@@ -49,7 +50,9 @@ def create(db: Session, video: Video, *, caption: str, hashtags: list[str], sche
     p = Publication(video_id=video.id, caption=caption, hashtags=hashtags, scheduled_at=scheduled_at,
                     mode=mode or pub_cfg["default_mode"], privacy_level=privacy_level or pub_cfg["default_privacy"],
                     ai_disclosure=pub_cfg["ai_disclosure_default"] if ai_disclosure is None else ai_disclosure,
-                    status="awaiting_approval", content_fingerprint=fp)
+                    status="awaiting_approval", content_fingerprint=fp,
+                    brand_organic=brand_organic, brand_content=brand_content,
+                    **(interactions or {"disable_comment": True, "disable_duet": True, "disable_stitch": True}))
     if p.mode == "manual":
         p.status = "awaiting_approval"
     db.add(p)
@@ -161,7 +164,9 @@ def execute(db: Session, p: Publication) -> Publication:
     try:
         publish_id = tiktok.upload_video(db, path=str(media.abs_path(video.path)), caption=caption, mode=p.mode,
                                          privacy_level=p.privacy_level, disable_comment=p.disable_comment,
-                                         is_aigc=p.ai_disclosure)
+                                         disable_duet=p.disable_duet, disable_stitch=p.disable_stitch,
+                                         brand_organic=p.brand_organic, brand_content=p.brand_content,
+                                         duration_s=video.duration_s, is_aigc=p.ai_disclosure)
         p.tiktok_publish_id = publish_id
         p.status = "processing"
         p.last_error = None
