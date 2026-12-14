@@ -27,6 +27,7 @@ LIMITS: dict[str, tuple[int, int]] = {
     "resend:ip": (10, 3600), "resend:email": (3, 900),
     "forgot:ip": (10, 3600), "forgot:email": (3, 900),
     "reset:ip": (20, 900),
+    "delete:user": (5, 900),
 }
 
 

@@ -8,6 +8,7 @@ import { api, fmt, useData } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { useQueryParam } from "@/lib/useQuery";
 import Link from "next/link";
+import YourData from "@/components/YourData";
 
 export default function SettingsPage() {
   const [tab, setTab] = useState("budget");
@@ -19,7 +20,7 @@ export default function SettingsPage() {
       <div className="mb-4"><Tabs value={tab} onChange={setTab} tabs={[
         { id: "budget", label: "Budget & costs" }, { id: "publishing", label: "Publishing & automation" },
         { id: "ai", label: "AI models & render" }, { id: "credits", label: "Plan & credits" }, { id: "credentials", label: "API keys" },
-        { id: "audit", label: "Audit log" },
+        { id: "audit", label: "Audit log" }, { id: "data", label: "Your data" },
       ]} /></div>
       {tab === "credentials" && <Credentials />}
       {tab === "budget" && <Budget />}
@@ -27,6 +28,7 @@ export default function SettingsPage() {
       {tab === "ai" && <Models />}
       {tab === "credits" && <Card title="Plan & credits"><p className="text-sm text-soft">Your plan, credit wallet, usage history and cost estimates now live on the <Link href="/billing" className="text-teal underline">Plan & credits</Link> page.{" "}Platform admins set credit rates and plan allowances under <Link href="/admin" className="text-teal underline">Admin → Plans & pricing</Link>.</p></Card>}
       {tab === "audit" && <Audit />}
+      {tab === "data" && <YourData />}
     </>
   );
 }

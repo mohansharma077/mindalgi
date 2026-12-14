@@ -46,11 +46,12 @@ export default function Privacy() {
       <p>We use one essential cookie to keep you signed in. It can&apos;t be read by scripts on the page and isn&apos;t used for tracking. We don&apos;t use analytics or advertising cookies.</p>
 
       <h2>How long we keep it</h2>
-      <p>We keep your data while your account is open. Sign-in links expire within a day, and sessions expire after 30 days without use. To close your account and have your data deleted, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Disconnecting TikTok removes your TikTok tokens and asks TikTok to revoke them.</p>
+      <p>We keep your data while your account is open. Sign-in links expire within a day, and sessions expire after 30 days without use. You can delete your account yourself under Settings → Your data: this deletes your account and the content of the workspaces you own, including media files, and revokes the TikTok connection. We keep payment records as tax law requires, and a security log of account activity tied to an anonymous account number. You can also email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Disconnecting TikTok removes your TikTok tokens and asks TikTok to revoke them.</p>
 
       <h2>Your choices and rights</h2>
       <ul>
         <li>You can view and change your account details, disconnect TikTok, and delete your content at any time.</li>
+        <li>You can download a copy of your data (Settings → Your data → Download my data) and delete your account (Settings → Your data → Delete my account) at any time.</li>
         <li>Depending on where you live, you may have the right to access, correct, export or erase your personal data, or to object to how it&apos;s used. Email us and we&apos;ll respond.</li>
       </ul>
 

@@ -12,7 +12,7 @@ from ..db import get_db
 from ..deps import COOKIE, Ctx, billing_manager, current_ctx, current_user
 from ..models import Invite, Membership, User, Workspace, utcnow
 from ..security import audit
-from ..services import accounts, billing, plans, ratelimit
+from ..services import account_data, accounts, billing, plans, ratelimit
 from ..services import email as mail
 
 router = APIRouter(prefix="/api")
@@ -339,3 +339,42 @@ def my_permissions(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db
     from ..services import permissions
 
     return permissions.summary(db, ctx.user, ctx.ws, ctx.role)
+
+
+# ---------------------------------------------------------------- your data: export and delete
+class DeleteAccountBody(BaseModel):
+    password: str
+    confirm: str
+
+
+@router.get("/account/export")
+def export_account(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """A copy of everything Mindalgi holds about you and the workspaces you own, as a JSON download."""
+    import json
+
+    data = account_data.export(db, user)
+    name = f"mindalgi-export-{utcnow():%Y-%m-%d}.json"
+    return Response(json.dumps(data, indent=2, ensure_ascii=False, default=str), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@router.get("/account/deletion")
+def deletion_status(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Whether the account can be deleted now, and what deleting it removes."""
+    owned = [w for w in db.query(Workspace).filter_by(owner_id=user.id, is_active=True)]
+    return {"blockers": account_data.deletion_blockers(db, user),
+            "owned_workspaces": [{"id": w.id, "name": w.name} for w in owned]}
+
+
+@router.post("/account/delete")
+def delete_account(body: DeleteAccountBody, response: Response, user: User = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    ratelimit.hit("delete:user", str(user.id))
+    if body.confirm.strip().upper() != "DELETE":
+        raise HTTPException(400, "Type DELETE to confirm.")
+    try:
+        result = account_data.delete(db, user, body.password)
+    except account_data.AccountError as e:
+        raise HTTPException(e.status, str(e))
+    response.delete_cookie(COOKIE, path="/")
+    return result
