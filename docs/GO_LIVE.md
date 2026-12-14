@@ -29,6 +29,30 @@ top to bottom; each item says why it matters.
 
 ## 2. Hosting
 
+**How Mindalgi is hosted now: this PC plus a Cloudflare Tunnel.**
+
+```
+visitor → Cloudflare (HTTPS, mindalgi.studio) → tunnel → cloudflared on this PC
+        → frontend  127.0.0.1:3100  (Next.js production build)
+        → backend   127.0.0.1:8000  (API, worker, rendering)
+```
+
+Nothing listens on the internet directly: both servers accept connections from this PC only, and Cloudflare
+reaches them through the outbound tunnel.
+
+- **Start / stop:** `deploy\start-mindalgi.ps1` starts whichever server isn't running, and
+  `deploy\stop-mindalgi.ps1` stops both. The Task Scheduler task **Mindalgi server** runs the start script
+  every time you sign in to Windows. Logs are in `backend\data\logs\`.
+- **After changing frontend code:** run `npm run build` in `frontend`, then stop and start.
+- **Development** still uses ports 3000 (frontend) and 8000 (backend). Development and production share the
+  backend, so a stop also stops the backend the development frontend uses.
+- **The site is only up while this PC is on and signed in.** Turn off sleep in Windows' power settings
+  (Settings → System → Power) so it doesn't sleep. When the PC is off, Cloudflare shows an error page, and
+  scheduled posts go out when it comes back.
+- **Real visitor addresses:** Cloudflare sends each visitor's address in `CF-Connecting-IP`, and the rate
+  limits use it.
+
+
 - [ ] **A server that stays on.** The worker inside the backend publishes scheduled posts and polls TikTok, so
   nothing scheduled happens while the backend is off. Run **one** backend process: rate limits and the worker
   are in-memory, per process.

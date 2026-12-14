@@ -382,3 +382,18 @@ def test_redaction_keeps_log_arguments_for_formatters():
                                          ("127.0.0.1:1", "GET", "/x?key=sk-proj-ABCDEFGHIJKLMNOP1234", "1.1", 200), None)
     assert isinstance(rec.args, tuple) and len(rec.args) == 5
     assert "ABCDEFGHIJ" not in rec.getMessage() and rec.args[4] == 200
+
+
+def test_client_ip_prefers_cloudflare_header_only_from_local_proxy():
+    from types import SimpleNamespace
+
+    from app.services.ratelimit import client_ip
+
+    def req(peer, **headers):
+        return SimpleNamespace(client=SimpleNamespace(host=peer), headers={k.replace("_", "-"): v for k, v in headers.items()})
+
+    # Through Cloudflare -> Next.js (local) -> backend: Cloudflare's header names the visitor.
+    assert client_ip(req("127.0.0.1", cf_connecting_ip="203.0.113.7", x_forwarded_for="6.6.6.6, 203.0.113.7")) == "203.0.113.7"
+    assert client_ip(req("127.0.0.1", x_forwarded_for="198.51.100.2")) == "198.51.100.2"
+    # A direct (non-local) caller can't pick its own address with either header.
+    assert client_ip(req("192.0.2.50", cf_connecting_ip="1.1.1.1", x_forwarded_for="1.1.1.1")) == "192.0.2.50"

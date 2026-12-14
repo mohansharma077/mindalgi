@@ -31,9 +31,16 @@ LIMITS: dict[str, tuple[int, int]] = {
 
 
 def client_ip(request: Request) -> str:
-    """The browser's address. X-Forwarded-For is only trusted from the local proxy (Next.js) in front of us."""
+    """The browser's address. Forwarding headers are only trusted from the local proxy (Next.js) in front of us.
+
+    Behind Cloudflare, CF-Connecting-IP is set by Cloudflare itself (a visitor can't forge it), so it wins over
+    X-Forwarded-For, whose first entry a visitor can choose.
+    """
     peer = request.client.host if request.client else "?"
     if peer in _LOOPBACK:
+        cf = (request.headers.get("cf-connecting-ip") or "").strip()
+        if cf:
+            return cf[:64]
         fwd = request.headers.get("x-forwarded-for")
         if fwd:
             return fwd.split(",")[0].strip()[:64] or peer

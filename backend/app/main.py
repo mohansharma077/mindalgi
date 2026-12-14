@@ -58,6 +58,7 @@ from sqlalchemy.exc import OperationalError  # noqa: E402
 from .services.costs import BudgetExceeded, ConfirmationRequired, PlanLimit  # noqa: E402
 from .services.credits import InsufficientCredits  # noqa: E402
 from .services import llm as _llm  # noqa: E402
+from .services import ratelimit  # noqa: E402
 from .services.media import MediaError  # noqa: E402
 from .services.publishing import PublishError  # noqa: E402
 from .services.render import RenderError  # noqa: E402
@@ -100,7 +101,7 @@ async def security_headers(request: Request, call_next):
 @app.middleware("http")
 async def rate_limit(request: Request, call_next):
     if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/media/"):
-        ip = request.client.host if request.client else "?"
+        ip = ratelimit.client_ip(request)  # the visitor, not the local proxy every request arrives through
         now = time.time()
         q = _hits[ip]
         while q and now - q[0] > 60:
