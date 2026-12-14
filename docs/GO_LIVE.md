@@ -49,6 +49,13 @@ reaches them through the outbound tunnel.
 - **The site is only up while this PC is on and signed in.** Turn off sleep in Windows' power settings
   (Settings → System → Power) so it doesn't sleep. When the PC is off, Cloudflare shows an error page, and
   scheduled posts go out when it comes back.
+- **The tunnel** is `mindalgi-pc` (locally managed: `%USERPROFILE%\.cloudflared\config.yml` routes
+  mindalgi.studio and www to 127.0.0.1:3100; the credentials file next to it is secret). cloudflared lives in
+  `%USERPROFILE%\cloudflared\` and the start script runs it; its log is `backend\data\logs\tunnel.log`.
+  Cloudflare's **Always Use HTTPS** is on, so http:// redirects to https://.
+- **Production settings** in `backend/.env`: `ENVIRONMENT=production` (HTTPS-only sign-in cookie),
+  `FRONTEND_ORIGIN` and `PUBLIC_BACKEND_URL` = `https://mindalgi.studio` (links in emails, TikTok and Stripe
+  callbacks). The previous file is saved as `backend/data/env-before-golive.bak`.
 - **Real visitor addresses:** Cloudflare sends each visitor's address in `CF-Connecting-IP`, and the rate
   limits use it.
 

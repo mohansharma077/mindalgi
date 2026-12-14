@@ -39,3 +39,14 @@ if (Test-Listening 3100) {
         -RedirectStandardOutput (Join-Path $logs "frontend.log") -RedirectStandardError (Join-Path $logs "frontend.err.log")
     Write-Log "frontend started"
 }
+
+# Cloudflare Tunnel: makes https://mindalgi.studio reach the frontend above. Config: %USERPROFILE%\.cloudflared\config.yml
+$cloudflared = Join-Path $env:USERPROFILE "cloudflared\cloudflared.exe"
+if (Get-Process cloudflared -ErrorAction SilentlyContinue) {
+    Write-Log "tunnel already running"
+} elseif (Test-Path $cloudflared) {
+    Start-Process $cloudflared -ArgumentList "tunnel", "--logfile", (Join-Path $logs "tunnel.log"), "run", "mindalgi-pc" -WindowStyle Hidden
+    Write-Log "tunnel started"
+} else {
+    Write-Log "tunnel NOT started: cloudflared isn't installed at $cloudflared"
+}
