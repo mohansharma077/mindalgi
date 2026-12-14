@@ -1,4 +1,4 @@
-# ViralMind — AI TikTok Creator Studio
+# Mindalgi — AI TikTok Creator Studio
 
 A self-hosted studio for the whole short-form lifecycle:
 **discover → research → ideate → script → generate visuals/voice → animate → render → review → publish → measure → learn → repeat.**
@@ -155,7 +155,7 @@ cd backend
 ```
 
 You can also do it from Admin → Customers → Make admin, which existing admins can use. The password is
-typed at a hidden prompt, or read from `VIRALMIND_ADMIN_PASSWORD` for unattended setup. `--adopt-legacy`
+typed at a hidden prompt, or read from `MINDALGI_ADMIN_PASSWORD` for unattended setup. `--adopt-legacy`
 gives the new admin's workspace any content created before accounts existed. The last active admin can't
 be demoted, suspended or deleted. Existing installs keep their admin: accounts that had `is_admin` became
 `ADMIN` when the database was upgraded.
@@ -232,7 +232,7 @@ set up:
 **Secrets.**
 
 - **Storage:** API keys, payment keys, the webhook secret and the SMTP password are encrypted on the server
-  (Fernet). The master key is in `backend/data/.master_key` or `VIRALMIND_MASTER_KEY`.
+  (Fernet). The master key is in `backend/data/.master_key` or `MINDALGI_MASTER_KEY` (the older `VIRALMIND_MASTER_KEY` also works).
 - **Who sees them:** only admins manage them, in Admin → Integrations. There they can add, rotate, remove,
   switch an integration off (the studio then treats it as unset) and run a live **Test**. Each test is a free,
   read-only request to the provider: list models, read the account, or get an app token. The result is

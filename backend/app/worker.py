@@ -16,7 +16,7 @@ from .config import get_settings
 from .db import SessionLocal
 from .models import Job, Notification, Publication, Video, Workspace, utcnow
 
-log = logging.getLogger("viralmind.worker")
+log = logging.getLogger("mindalgi.worker")
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 _last: dict[str, float] = {}
@@ -216,7 +216,7 @@ def start() -> None:
     finally:
         db.close()
     _stop.clear()
-    _thread = threading.Thread(target=_loop, name="viralmind-worker", daemon=True)
+    _thread = threading.Thread(target=_loop, name="mindalgi-worker", daemon=True)
     _thread.start()
 
 

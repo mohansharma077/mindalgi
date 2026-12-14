@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 from app.models import utcnow
 
-WEBHOOK_SECRET = "whsec_test_viralmind"
+WEBHOOK_SECRET = "whsec_test_mindalgi"
 _ids = itertools.count(1)
 
 

@@ -16,7 +16,7 @@ from ..services import accounts, billing, plans, ratelimit
 from ..services import email as mail
 
 router = APIRouter(prefix="/api")
-log = logging.getLogger("viralmind.auth")
+log = logging.getLogger("mindalgi.auth")
 
 
 def _set_cookie(resp: Response, token: str) -> None:

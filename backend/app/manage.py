@@ -8,7 +8,7 @@
     .venv\\Scripts\\python -m app.manage reset-password --email you@company.com
     .venv\\Scripts\\python -m app.manage backup [--to D:\\Backups] [--keep 14]
 
-Passwords are typed at a hidden prompt (or read from VIRALMIND_ADMIN_PASSWORD for unattended setup) and never
+Passwords are typed at a hidden prompt (or read from MINDALGI_ADMIN_PASSWORD for unattended setup) and never
 passed as a command-line argument, so they don't end up in shell history. Every change is audit-logged.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from .services import accounts
 
 
 def _password() -> str:
-    env = os.environ.get("VIRALMIND_ADMIN_PASSWORD")
+    env = os.environ.get("MINDALGI_ADMIN_PASSWORD") or os.environ.get("VIRALMIND_ADMIN_PASSWORD")
     if env:
         return env
     first = getpass.getpass("New password (min 10 characters, hidden as you type): ")
@@ -56,7 +56,7 @@ def _backup(to: str | None, keep: int) -> int:
     src = Path(url.removeprefix("sqlite:///"))
     folder = Path(to) if to else DATA_DIR / "backups"
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"viralmind-{datetime.now():%Y%m%d-%H%M%S}.db"
+    dest = folder / f"mindalgi-{datetime.now():%Y%m%d-%H%M%S}.db"
     s, d = sqlite3.connect(src), sqlite3.connect(dest)
     try:
         s.backup(d)
@@ -68,17 +68,19 @@ def _backup(to: str | None, keep: int) -> int:
         dest.unlink(missing_ok=True)
         print("Backup failed its integrity check and was deleted. Older backups were kept.", file=sys.stderr)
         return 1
-    old = sorted(folder.glob("viralmind-*.db"))[:-max(1, keep)]
+    # newest last; includes copies made before the rename (viralmind-*.db)
+    copies = sorted([*folder.glob("mindalgi-*.db"), *folder.glob("viralmind-*.db")], key=lambda f: f.stat().st_mtime)
+    old = copies[:-max(1, keep)]
     for f in old:
         f.unlink()
     print(f"Backed up to {dest} ({dest.stat().st_size // 1024} KB). Removed {len(old)} older backup(s).")
     print("The encryption key is NOT in this file: keep a separate copy of backend/data/.master_key "
-          "(or VIRALMIND_MASTER_KEY), or saved API keys can't be read after a restore.")
+          "(or MINDALGI_MASTER_KEY), or saved API keys can't be read after a restore.")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m app.manage", description="Manage ViralMind platform admins.")
+    ap = argparse.ArgumentParser(prog="python -m app.manage", description="Manage Mindalgi platform admins.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create-admin", help="Create a new ADMIN account (with its own workspace)")
     c.add_argument("--email", required=True)

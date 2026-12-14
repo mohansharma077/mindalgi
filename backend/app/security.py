@@ -75,7 +75,7 @@ KNOWN_CREDENTIALS: dict[str, dict] = {
     "SMTP_PASSWORD": {"integration": "smtp", "group": "Email", "label": "SMTP password / API key",
                       "help": "From your email provider. For Gmail, an App Password (not your Google password)."},
     "SMTP_FROM": {"integration": "smtp", "group": "Email", "label": "From address", "secret": False,
-                  "help": "e.g. ViralMind <no-reply@yourdomain.com>. Must be a sender your provider has verified."},
+                  "help": "e.g. Mindalgi <no-reply@yourdomain.com>. Must be a sender your provider has verified."},
 }
 
 
@@ -154,7 +154,7 @@ def integration_enabled(db: Session, integration: str | None) -> bool:
 @lru_cache
 def _fernet() -> Fernet:
     s = get_settings()
-    key = s.viralmind_master_key
+    key = s.mindalgi_master_key or s.viralmind_master_key
     if not key:
         key_file = DATA_DIR / ".master_key"
         if key_file.exists():

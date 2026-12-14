@@ -282,7 +282,7 @@ def test_secrets_are_redacted_from_logs_and_errors(caplog):
 
     import app.main  # noqa: F401 - installs log redaction
 
-    logging.getLogger("viralmind.test").error("provider said: bad key %s", "sk-proj-LEAKYLEAKYLEAKY9999")
+    logging.getLogger("mindalgi.test").error("provider said: bad key %s", "sk-proj-LEAKYLEAKYLEAKY9999")
     assert "LEAKY" not in caplog.text and "[redacted]" in caplog.text
     assert "hunter2hunter2" not in redact("password=hunter2hunter2 failed")
 
@@ -336,7 +336,7 @@ def test_real_smtp_delivery(client, monkeypatch):
     server.start()
     monkeypatch.setattr(email, "_transport_override", None)
     for name, value in (("SMTP_HOST", "127.0.0.1"), ("SMTP_PORT", str(server.port)), ("SMTP_SECURITY", "none"),
-                        ("SMTP_FROM", "ViralMind <no-reply@viralmind.test>")):
+                        ("SMTP_FROM", "Mindalgi <no-reply@mindalgi.test>")):
         assert client.put(f"/api/admin/integrations/credentials/{name}", json={"value": value}).status_code == 200
     try:
         r = client.post("/api/admin/integrations/smtp/test").json()

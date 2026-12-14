@@ -29,7 +29,7 @@ export default function TikTokPage() {
   return (
     <>
       <PageHeader eyebrow="Official TikTok integration" title="TikTok Account"
-        subtitle="Connected through TikTok’s official Login Kit (OAuth). You sign in on tiktok.com — ViralMind never sees your password. Tokens are encrypted at rest and can be revoked any time." />
+        subtitle="Connected through TikTok’s official Login Kit (OAuth). You sign in on tiktok.com — Mindalgi never sees your password. Tokens are encrypted at rest and can be revoked any time." />
 
       {!data.configured ? (
         <Card>
@@ -66,7 +66,7 @@ export default function TikTokPage() {
               </div>
               <div className="flex gap-2">
                 <Button onClick={async () => { try { await api("/api/tiktok/refresh", { method: "POST" }); reload(); toast.ok("Profile refreshed"); } catch (e: any) { toast.error(e.message); } }}><RefreshCw className="h-4 w-4" />Refresh</Button>
-                <Button variant="danger" onClick={async () => { if (!confirm("Disconnect and revoke ViralMind’s access to this TikTok account?")) return; await api("/api/tiktok/disconnect", { method: "POST" }); reload(); toast.ok("Disconnected"); }}><LogOut className="h-4 w-4" />Disconnect</Button>
+                <Button variant="danger" onClick={async () => { if (!confirm("Disconnect and revoke Mindalgi’s access to this TikTok account?")) return; await api("/api/tiktok/disconnect", { method: "POST" }); reload(); toast.ok("Disconnected"); }}><LogOut className="h-4 w-4" />Disconnect</Button>
               </div>
             </div>
             <div className="mt-2 text-[11px] text-muted">Token expires {fmt.date(acc.access_expires_at)} (auto-refreshes) · connected {fmt.date(acc.created_at)}</div>
@@ -79,7 +79,7 @@ export default function TikTokPage() {
             <Stat label="Videos" value={fmt.n(acc.video_count)} />
           </div>
           <Card title="Your TikTok videos (Display API)" className="mt-4" action={<Button size="sm" onClick={async () => { try { setVideos(await api("/api/tiktok/videos")); } catch (e: any) { toast.error(e.message); } }}>Load</Button>}>
-            {!videos ? <Empty title="Load your public videos to link them to ViralMind content" /> : !videos.length ? <Empty title="No public videos returned" /> : (
+            {!videos ? <Empty title="Load your public videos to link them to Mindalgi content" /> : !videos.length ? <Empty title="No public videos returned" /> : (
               <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
                 {videos.map((v) => (
                   <a key={v.id} href={v.share_url} target="_blank" rel="noreferrer" className="rounded-xl border border-line p-2 text-xs hover:border-teal/40">
@@ -104,7 +104,7 @@ export default function TikTokPage() {
             <li>✓ AI-generated content label via the post API</li>
           </ul>
           <ul className="space-y-1.5">
-            <li>✗ Scheduling on TikTok’s side — ViralMind schedules locally and uploads at the chosen time (the app must be running)</li>
+            <li>✗ Scheduling on TikTok’s side — Mindalgi schedules locally and uploads at the chosen time (the app must be running)</li>
             <li>✗ Reading comments, saves, watch time, retention — enter from TikTok Studio manually</li>
             <li>✗ Trend lists — no public API; reviewed manually</li>
             <li>✗ Password login or browser automation — never used</li>
@@ -146,7 +146,7 @@ function Capabilities() {
         </div>
         <div className="space-y-2 text-xs">
           <div className="rounded-xl border border-line bg-black/20 p-3">
-            <div className="text-muted">Publishing method ViralMind will use</div>
+            <div className="text-muted">Publishing method Mindalgi will use</div>
             <div className="mt-0.5 text-base font-semibold text-cream">{modeLabel[cap.recommended_mode]}</div>
           </div>
           {cap.creator_info && (

@@ -1,6 +1,6 @@
 # Going live
 
-What to change before real users (and TikTok's reviewers) use ViralMind on the internet. Work through it
+What to change before real users (and TikTok's reviewers) use Mindalgi on the internet. Work through it
 top to bottom; each item says why it matters.
 
 ## 1. Before anything else: backups
@@ -8,20 +8,20 @@ top to bottom; each item says why it matters.
 - [ ] **Back up the database on a schedule.** From `backend`:
 
   ```powershell
-  .venv\Scripts\python -m app.manage backup --to D:\ViralMindBackups --keep 14
+  .venv\Scripts\python -m app.manage backup --to D:\MindalgiBackups --keep 14
   ```
 
   It copies the database consistently while the app is running, checks the copy, and keeps the newest 14.
   On Windows, add it to **Task Scheduler** as a daily task (Program: `backend\.venv\Scripts\python.exe`,
-  Arguments: `-m app.manage backup --to D:\ViralMindBackups`, Start in: the `backend` folder).
+  Arguments: `-m app.manage backup --to D:\MindalgiBackups`, Start in: the `backend` folder).
   Put the folder on a different disk or a synced drive. A backup on the same disk doesn't survive a disk failure.
 
-  **On this PC it's already scheduled:** the Task Scheduler task "ViralMind daily backup" runs daily at 13:00,
+  **On this PC it's already scheduled:** the Task Scheduler task "Mindalgi daily backup" runs daily at 13:00,
   or as soon as you sign in if the PC was off at that time. It writes to `backend/data/backups`, which OneDrive
   syncs to the cloud, and logs to `backup.log` there. A short console window may flash while it runs. To check
-  it: Task Scheduler → Task Scheduler Library → ViralMind daily backup → Last Run Result (0x0 means it worked).
+  it: Task Scheduler → Task Scheduler Library → Mindalgi daily backup → Last Run Result (0x0 means it worked).
 - [ ] **Keep a separate, safe copy of the encryption key**, `backend/data/.master_key` (or set
-  `VIRALMIND_MASTER_KEY`). It isn't in the database backups on purpose. Without it, a restored database can't
+  `MINDALGI_MASTER_KEY`). It isn't in the database backups on purpose. Without it, a restored database can't
   read any saved API key, email password or TikTok connection. Store it in a password manager, not next to the
   backups.
 - [ ] **Media** (`backend/data/media`) holds rendered videos. Back it up too if you'd want them after a disk
@@ -50,7 +50,7 @@ top to bottom; each item says why it matters.
 ## 4. Email from your domain
 
 - [ ] Switch from Gmail to a transactional email service (Brevo, Postmark, Amazon SES, Resend…) and send from
-  an address like `ViralMind <no-reply@yourdomain.com>`. Gmail caps you at about 500 emails a day, and other
+  an address like `Mindalgi <no-reply@yourdomain.com>`. Gmail caps you at about 500 emails a day, and other
   providers treat mail sent through a personal Gmail account as less trustworthy.
 - [ ] In your domain's DNS, add the **SPF**, **DKIM** and **DMARC** records the provider gives you. Without
   them, confirmation emails tend to land in spam.
@@ -60,9 +60,9 @@ top to bottom; each item says why it matters.
 ## 5. Pages TikTok, Stripe and the law expect
 
 - [ ] **Terms of Service** and **Privacy Policy** pages, linked in the site footer so they're visible without
-  opening a menu. TikTok's review requires both, and Stripe expects them. ViralMind doesn't include these
+  opening a menu. TikTok's review requires both, and Stripe expects them. Mindalgi doesn't include these
   because they're legal documents for your business: write them with a generator you trust or a lawyer. They
-  need to cover the data ViralMind stores: account email, TikTok profile and video stats, uploaded media, and
+  need to cover the data Mindalgi stores: account email, TikTok profile and video stats, uploaded media, and
   payment records held by Stripe.
 - [ ] A real home page that describes the product. TikTok rejects a site that is only a login page.
 

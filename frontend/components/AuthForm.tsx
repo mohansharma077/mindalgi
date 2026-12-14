@@ -119,5 +119,5 @@ export function AuthForm({ mode, invite, lockedEmail, onDone }: { mode: "login" 
 export function AuthSwitch({ to }: { to: "login" | "signup" }) {
   return to === "login"
     ? <>Already have an account? <Link href="/login" className="text-teal hover:underline">Sign in</Link></>
-    : <>New to ViralMind? <Link href="/signup" className="text-teal hover:underline">Create a free account</Link></>;
+    : <>New to Mindalgi? <Link href="/signup" className="text-teal hover:underline">Create a free account</Link></>;
 }

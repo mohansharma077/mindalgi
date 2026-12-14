@@ -27,7 +27,7 @@ def user_agent() -> dict:
     import os
 
     contact = os.environ.get("RESEARCH_CONTACT", "").strip()
-    return {"User-Agent": f"ViralMind/0.1 (self-hosted personal research tool{'; ' + contact if contact else ''})"}
+    return {"User-Agent": f"Mindalgi/0.1 (self-hosted personal research tool{'; ' + contact if contact else ''})"}
 SKIP_PREFIXES = ("Main_Page", "Special:", "Wikipedia:", "Portal:", "File:", "Help:", "Talk:", "Category:", "Template:", "User:")
 
 

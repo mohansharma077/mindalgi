@@ -20,7 +20,7 @@ from ..security import audit
 from . import credits
 from .app_settings import PLATFORM_KEYS, get_setting
 
-log = logging.getLogger("viralmind.accounts")
+log = logging.getLogger("mindalgi.accounts")
 
 SESSION_DAYS = 30
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")

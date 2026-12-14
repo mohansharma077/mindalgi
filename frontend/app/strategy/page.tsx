@@ -149,7 +149,7 @@ function Community() {
             ))}
           </div>
         )}
-        <p className="mt-3 text-[11px] text-muted">Replies are suggestions only — you post them yourself. ViralMind never generates fake engagement.</p>
+        <p className="mt-3 text-[11px] text-muted">Replies are suggestions only — you post them yourself. Mindalgi never generates fake engagement.</p>
       </Card>
     </div>
   );

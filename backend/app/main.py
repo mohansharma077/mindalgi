@@ -1,4 +1,4 @@
-"""ViralMind API server."""
+"""Mindalgi API server."""
 from __future__ import annotations
 
 import logging
@@ -28,7 +28,7 @@ def _install_log_redaction() -> None:
     """Every log record (ours, uvicorn's, libraries') passes through `redact` before any handler formats it,
     so a key that ends up in a message, an argument or a traceback is written as [redacted]."""
     base = logging.getLogRecordFactory()
-    if getattr(base, "_viralmind_redacting", False):
+    if getattr(base, "_mindalgi_redacting", False):
         return
 
     def factory(*args, **kwargs):
@@ -48,7 +48,7 @@ def _install_log_redaction() -> None:
             pass
         return rec
 
-    factory._viralmind_redacting = True  # type: ignore[attr-defined]
+    factory._mindalgi_redacting = True  # type: ignore[attr-defined]
     logging.setLogRecordFactory(factory)
 
 
@@ -76,7 +76,7 @@ async def lifespan(_: FastAPI):
     worker.stop()
 
 
-app = FastAPI(title="ViralMind API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Mindalgi API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -139,7 +139,7 @@ for exc, code in ((_llm.LLMError, 502), (BillingError, 400), (PublishError, 400)
         return JSONResponse({"detail": redact(str(e))}, status_code=code)  # provider errors can echo keys
     app.add_exception_handler(exc, _h)
 
-_log = logging.getLogger("viralmind.api")
+_log = logging.getLogger("mindalgi.api")
 
 
 @app.exception_handler(OperationalError)

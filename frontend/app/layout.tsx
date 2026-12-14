@@ -7,7 +7,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-serif" });
 
 export const metadata: Metadata = {
-  title: "ViralMind — AI Creator Studio",
+  title: "Mindalgi — AI Creator Studio",
   description: "Discover, create, publish and learn — your autonomous TikTok content studio.",
 };
 

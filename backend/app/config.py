@@ -13,7 +13,7 @@ DATA_DIR = BACKEND_DIR / "data"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=str(BACKEND_DIR / ".env"), extra="ignore")
 
-    app_name: str = "ViralMind"
+    app_name: str = "Mindalgi"
     environment: str = "development"
 
     # Database: SQLite by default (zero setup). Set to postgresql+psycopg://... for Postgres.
@@ -21,7 +21,8 @@ class Settings(BaseSettings):
 
     # Master key used to encrypt stored provider secrets / OAuth tokens (Fernet, urlsafe base64, 32 bytes).
     # If unset, one is generated on first run into backend/data/.master_key.
-    viralmind_master_key: str | None = None
+    mindalgi_master_key: str | None = None
+    viralmind_master_key: str | None = None  # old name (before the rename to Mindalgi), still honoured
 
     # Optional bearer token protecting the API (recommended if you expose beyond localhost).
     app_access_token: str | None = None

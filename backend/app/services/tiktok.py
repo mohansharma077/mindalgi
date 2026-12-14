@@ -59,7 +59,7 @@ def _check_account_limit(db: Session, open_id: str) -> None:
         taken = db.query(TikTokAccount).filter(TikTokAccount.open_id == open_id,
                                                TikTokAccount.workspace_id != ws).first()
     if taken:
-        raise TikTokError("This TikTok account is already connected to another ViralMind workspace")
+        raise TikTokError("This TikTok account is already connected to another Mindalgi workspace")
     plan = billing.effective_plan(db, ws)
     if db.query(TikTokAccount).count() >= plan.tiktok_accounts:
         raise TikTokError(f"The {plan.name} plan connects up to {plan.tiktok_accounts} TikTok account(s). "
@@ -192,7 +192,7 @@ def creator_info(db: Session, acc: TikTokAccount) -> dict:
 
 SCOPE_FEATURES = {
     "video.upload": "Send videos to your TikTok inbox as drafts (you finish posting in the app)",
-    "video.publish": "Direct Post from ViralMind (private-only until TikTok audits your app)",
+    "video.publish": "Direct Post from Mindalgi (private-only until TikTok audits your app)",
     "user.info.basic": "Read your display name and avatar",
     "user.info.profile": "Read your username and profile details",
     "user.info.stats": "Read follower, like and video counts (profile analytics)",

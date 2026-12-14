@@ -42,7 +42,7 @@ function Logo() {
         <div className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-br from-violet to-teal shadow-[0_0_14px_rgba(0,224,198,0.9)]" />
       </div>
       <div>
-        <div className="text-[15px] font-semibold tracking-tight">ViralMind</div>
+        <div className="text-[15px] font-semibold tracking-tight">Mindalgi</div>
         <div className="-mt-0.5 text-[10px] uppercase tracking-[0.18em] text-muted">Creator Studio</div>
       </div>
     </Link>

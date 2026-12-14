@@ -17,7 +17,7 @@ from ..services import stripe_gateway as sg
 
 router = APIRouter(prefix="/api")
 public = APIRouter(prefix="/api")
-log = logging.getLogger("viralmind.billing")
+log = logging.getLogger("mindalgi.billing")
 
 
 def _b(fn):

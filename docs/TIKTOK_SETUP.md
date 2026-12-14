@@ -1,6 +1,6 @@
 # TikTok integration — setup, approvals and limits
 
-ViralMind uses only TikTok's official developer platform. It never asks for your TikTok
+Mindalgi uses only TikTok's official developer platform. It never asks for your TikTok
 password, never automates a browser, and never bypasses TikTok's security.
 
 ## 1. Create the app
@@ -37,15 +37,15 @@ password, never automates a browser, and never bypasses TikTok's security.
 
 - Until TikTok approves your app, use **Sandbox** mode and add your own TikTok account as a target user.
 - **Unaudited Direct Post clients can only post as `SELF_ONLY` (private).** TikTok returns
-  `unaudited_client_can_only_post_to_private_accounts` otherwise. ViralMind defaults to `SELF_ONLY` and
+  `unaudited_client_can_only_post_to_private_accounts` otherwise. Mindalgi defaults to `SELF_ONLY` and
   the *draft* (inbox) method, which lets you finish and make the post public inside the TikTok app.
 - To post publicly through the API, submit the app for review (TikTok checks the UX shows the creator's
   nickname, privacy options from `creator_info`, interaction toggles, and explicit user consent before posting —
-  ViralMind's approval step and options cover these, but TikTok decides).
+  Mindalgi's approval step and options cover these, but TikTok decides).
 
 ## 3. What works where
 
-| Capability | How ViralMind does it | Requirement |
+| Capability | How Mindalgi does it | Requirement |
 |---|---|---|
 | Connect / disconnect | OAuth v2 with CSRF `state`; tokens encrypted (Fernet); revoke on disconnect | Login Kit |
 | Profile & follower stats | `GET /v2/user/info/` | user.info.* |
@@ -73,7 +73,7 @@ what those pages ask for. They don't say how long a review takes.
 ### Before you submit
 
 - [ ] **The app must be a real product for other creators, not a private tool.** TikTok rejects apps that are
-      for personal use, testing, or that only upload to accounts you or your team manage. Describe ViralMind as
+      for personal use, testing, or that only upload to accounts you or your team manage. Describe Mindalgi as
       a studio that creators sign up for and use to publish **their own original** videos.
 - [ ] **A public website** at your own domain. It must be a real site, not just a landing or login page. It
       also needs **Terms of Service** and **Privacy Policy** links that are visible without opening a menu.
@@ -82,7 +82,7 @@ what those pages ask for. They don't say how long a review takes.
       Privacy. Apps that use the Content Posting API must verify them whatever their age.
 - [ ] **App name and icon:** 1024×1024 PNG or JPG, at most 5 MB. Don't mention TikTok or other social networks
       in the name, and don't use an icon that resembles a known brand.
-- [ ] **Request only the scopes you use.** ViralMind uses all six in the table above. Remove `video.publish` if
+- [ ] **Request only the scopes you use.** Mindalgi uses all six in the table above. Remove `video.publish` if
       you'll only send drafts: every scope you list must appear in the demo video.
 - [ ] **Explain each product and scope** in the review form. For example: "`video.list`: shows creators the
       views, likes, comments and shares of their own posts on the Analytics page".
@@ -92,8 +92,8 @@ what those pages ask for. They don't say how long a review takes.
 Record it on your live domain, not localhost, because the domain shown must match the website URL. For a first
 review, use the app in TikTok's **Sandbox**. Show every scope, in this order:
 
-1. Sign up for ViralMind and confirm your email.
-2. **TikTok Account** page → Connect → TikTok's consent screen → back in ViralMind with your name and avatar
+1. Sign up for Mindalgi and confirm your email.
+2. **TikTok Account** page → Connect → TikTok's consent screen → back in Mindalgi with your name and avatar
    (`user.info.basic`, `user.info.profile`) and follower counts (`user.info.stats`).
 3. **Analytics** showing your videos' view, like, comment and share counts (`video.list`).
 4. A finished video → **Schedule / publish** → **Send to TikTok inbox**, then approve it in the Calendar. Show

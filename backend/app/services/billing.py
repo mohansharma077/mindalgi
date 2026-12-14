@@ -665,9 +665,9 @@ def sync_catalog(db: Session) -> dict:
     for p in db.query(Plan).filter(Plan.price_month_pence > 0).all():
         meta = {"plan_code": p.code}
         if not p.stripe_product_id:
-            p.stripe_product_id = gw.create_product({"name": f"ViralMind {p.name}", "metadata": meta})["id"]
+            p.stripe_product_id = gw.create_product({"name": f"Mindalgi {p.name}", "metadata": meta})["id"]
         else:
-            gw.update_product(p.stripe_product_id, {"name": f"ViralMind {p.name}", "active": bool(p.active)})
+            gw.update_product(p.stripe_product_id, {"name": f"Mindalgi {p.name}", "active": bool(p.active)})
         for interval, amount_f, id_f, synced_f in (("month", "price_month_pence", "stripe_price_month_id", "synced_month_pence"),
                                                    ("year", "price_year_pence", "stripe_price_year_id", "synced_year_pence")):
             if getattr(p, id_f) and getattr(p, synced_f) == getattr(p, amount_f):
@@ -681,9 +681,9 @@ def sync_catalog(db: Session) -> dict:
     for k in db.query(CreditPack).all():
         meta = {"pack_code": k.code, "credits": str(k.credits)}
         if not k.stripe_product_id:
-            k.stripe_product_id = gw.create_product({"name": f"ViralMind {k.name}", "metadata": meta})["id"]
+            k.stripe_product_id = gw.create_product({"name": f"Mindalgi {k.name}", "metadata": meta})["id"]
         else:
-            gw.update_product(k.stripe_product_id, {"name": f"ViralMind {k.name}", "active": bool(k.active)})
+            gw.update_product(k.stripe_product_id, {"name": f"Mindalgi {k.name}", "active": bool(k.active)})
         if not (k.stripe_price_id and k.synced_pence == k.price_pence):
             old = k.stripe_price_id
             k.stripe_price_id = price(k.stripe_product_id, k.price_pence, f"vm_{k.code}", meta)
@@ -705,7 +705,7 @@ def _sync_portal(db: Session, gw) -> str:
                 if p.stripe_product_id and p.stripe_price_month_id and p.stripe_price_year_id]
     _, billing_url = _urls()
     params = {
-        "business_profile": {"headline": "Manage your ViralMind subscription"},
+        "business_profile": {"headline": "Manage your Mindalgi subscription"},
         "default_return_url": billing_url,
         "features": {
             "customer_update": {"enabled": True, "allowed_updates": ["email", "address", "name", "tax_id"]},

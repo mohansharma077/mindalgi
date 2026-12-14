@@ -2,7 +2,7 @@ import os
 import tempfile
 from pathlib import Path
 
-_tmp = Path(tempfile.mkdtemp(prefix="viralmind_test_"))
+_tmp = Path(tempfile.mkdtemp(prefix="mindalgi_test_"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(_tmp / 'test.db').as_posix()}"
 os.environ["MEDIA_DIR"] = str(_tmp / "media")
 os.environ["WORKER_ENABLED"] = "false"

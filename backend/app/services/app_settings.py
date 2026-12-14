@@ -67,7 +67,7 @@ DEFAULTS: dict[str, Any] = {
         "science & technology", "AI discoveries", "human behaviour", "unexplained phenomena",
         "surreal visual storytelling", "interactive puzzles & challenges"], "region": "US"},
     "brand": {
-        "name": "ViralMind",
+        "name": "Mindalgi",
         "handle_idea": "@the.quiet.anomaly",
         "positioning": "Cinematic micro-documentaries about the strange machinery of the mind and the universe — every video opens on an impossible image and ends on a question you can't stop thinking about.",
         "voice": "Calm, intimate, precise narrator. Never shouts. Lets silence do work.",

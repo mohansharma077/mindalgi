@@ -83,7 +83,7 @@ def download(db: Session, project: ClipProject, progress=lambda m: None) -> Path
     cap = int(get_setting(db, "clipping")["max_upload_mb"]) * 1024 * 1024
     tmp = sources_dir() / f"{uuid.uuid4().hex}.part"
     with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30, read=120),
-                      headers={"User-Agent": "ViralMind-ClippingStudio/1.0"}) as r:
+                      headers={"User-Agent": "Mindalgi-ClippingStudio/1.0"}) as r:
         if r.status_code != 200:
             raise ClipError(f"Download failed: HTTP {r.status_code}")
         check_url(str(r.url))  # the redirect target must also be public

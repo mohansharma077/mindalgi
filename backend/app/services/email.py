@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..security import audit, get_secret, integration_enabled, redact
 
-log = logging.getLogger("viralmind.email")
+log = logging.getLogger("mindalgi.email")
 
 # Tests install a callable(msg: EmailMessage) here to capture mail instead of opening a connection.
 _transport_override = None
@@ -85,7 +85,7 @@ def send(db: Session, to: str, subject: str, text: str, *, purpose: str, html: s
     if cfg is None and _transport_override is None:
         raise EmailNotConfigured("Email isn't set up on this server yet")
     msg = EmailMessage()
-    sender = cfg["from"] if cfg else "ViralMind <no-reply@viralmind.test>"
+    sender = cfg["from"] if cfg else "Mindalgi <no-reply@mindalgi.test>"
     name, addr = parseaddr(sender)
     msg["From"] = formataddr((name or get_settings().app_name, addr))
     msg["To"] = to
@@ -119,24 +119,24 @@ def _link(path: str, token: str) -> str:
 def send_verification(db: Session, to: str, name: str, token: str) -> None:
     hours = get_settings().verify_token_hours
     link = _link("/verify-email", token)
-    send(db, to, "Confirm your email for ViralMind",
+    send(db, to, "Confirm your email for Mindalgi",
          f"Hi{(' ' + name) if name else ''},\n\nConfirm this is your email address to finish creating your "
-         f"ViralMind account:\n\n{link}\n\nThe link works once and expires in {hours} hours. If you didn't sign up, "
+         f"Mindalgi account:\n\n{link}\n\nThe link works once and expires in {hours} hours. If you didn't sign up, "
          "ignore this email and no account will be activated.\n", purpose="verify_email")
 
 
 def send_password_reset(db: Session, to: str, name: str, token: str) -> None:
     mins = get_settings().reset_token_minutes
     link = _link("/reset-password", token)
-    send(db, to, "Reset your ViralMind password",
-         f"Hi{(' ' + name) if name else ''},\n\nSomeone (hopefully you) asked to reset your ViralMind password. "
+    send(db, to, "Reset your Mindalgi password",
+         f"Hi{(' ' + name) if name else ''},\n\nSomeone (hopefully you) asked to reset your Mindalgi password. "
          f"Choose a new one here:\n\n{link}\n\nThe link works once and expires in {mins} minutes. If you didn't ask, "
          "ignore this email: your password stays the same.\n", purpose="reset_password")
 
 
 def send_password_changed(db: Session, to: str, name: str) -> None:
-    send(db, to, "Your ViralMind password was changed",
-         f"Hi{(' ' + name) if name else ''},\n\nThe password for your ViralMind account was just changed and every "
+    send(db, to, "Your Mindalgi password was changed",
+         f"Hi{(' ' + name) if name else ''},\n\nThe password for your Mindalgi account was just changed and every "
          "device was signed out. If this was you, there's nothing to do.\n\nIf it wasn't you, reset your password "
          f"now at {get_settings().frontend_origin.rstrip('/')}/forgot-password and contact support.\n",
          purpose="password_changed")
