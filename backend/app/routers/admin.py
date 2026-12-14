@@ -1,6 +1,7 @@
 """Platform admin: plans and pricing, credit allowances, users, payments, provider costs and margins."""
 from __future__ import annotations
 
+import re
 import secrets
 from datetime import timedelta
 
@@ -447,6 +448,12 @@ def put_integration_credential(name: str, body: CredentialIn, db: Session = Depe
         raise HTTPException(400, "The port is a number, e.g. 587")
     if name == "SMTP_SECURITY" and value.lower() not in ("starttls", "ssl", "none"):
         raise HTTPException(400, "Use starttls, ssl or none")
+    if name in ("SMTP_FROM", "SMTP_REPLY_TO"):
+        from email.utils import parseaddr
+
+        addr = parseaddr(value)[1]
+        if not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+", addr or ""):
+            raise HTTPException(400, "Enter an email address, e.g. you@gmail.com or Mindalgi <no-reply@yourdomain.com>")
     db.info["actor"] = f"admin:{me.id}"
     set_secret(db, name, value.lower() if name == "SMTP_SECURITY" else value)
     return next(c for c in secret_status(db) if c["name"] == name)

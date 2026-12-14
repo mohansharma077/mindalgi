@@ -42,7 +42,7 @@ def smtp_config(db: Session) -> dict | None:
     return {"host": host.strip(), "port": int(port) if port and port.strip().isdigit() else (465 if security == "ssl" else 587),
             "security": security if security in ("starttls", "ssl", "none") else "starttls",
             "username": get_secret(db, "SMTP_USERNAME"), "password": get_secret(db, "SMTP_PASSWORD"),
-            "from": sender.strip()}
+            "from": sender.strip(), "reply_to": (get_secret(db, "SMTP_REPLY_TO") or "").strip() or None}
 
 
 def is_configured(db: Session) -> bool:
@@ -133,6 +133,8 @@ def send(db: Session, to: str, subject: str, text: str, *, purpose: str, html: s
     msg["From"] = formataddr((name or get_settings().app_name, addr))
     msg["To"] = to
     msg["Subject"] = subject
+    if cfg and cfg.get("reply_to"):
+        msg["Reply-To"] = cfg["reply_to"]
     msg["Message-ID"] = make_msgid(domain=(addr.split("@")[-1] if "@" in addr else None))
     msg.set_content(text)
     if html:

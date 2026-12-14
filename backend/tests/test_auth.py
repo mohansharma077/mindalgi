@@ -336,16 +336,22 @@ def test_real_smtp_delivery(client, monkeypatch):
     server.start()
     monkeypatch.setattr(email, "_transport_override", None)
     for name, value in (("SMTP_HOST", "127.0.0.1"), ("SMTP_PORT", str(server.port)), ("SMTP_SECURITY", "none"),
-                        ("SMTP_FROM", "Mindalgi <no-reply@mindalgi.test>")):
+                        ("SMTP_FROM", "Mindalgi <no-reply@mindalgi.test>"), ("SMTP_REPLY_TO", "studio.inbox@example.test")):
         assert client.put(f"/api/admin/integrations/credentials/{name}", json={"value": value}).status_code == 200
+    assert client.put("/api/admin/integrations/credentials/SMTP_REPLY_TO", json={"value": "not an address"}).status_code == 400
     try:
         r = client.post("/api/admin/integrations/smtp/test").json()
         assert r["ok"] is True and "Connected" in r["message"]
         r = new().post("/api/auth/signup", json={"email": "smtp.person@example.test", "password": PW})
         assert r.json()["verification_sent"] is True
         assert len(server.messages) == 1 and "/verify-email#token=" in server.messages[0]
+        assert "Reply-To: studio.inbox@example.test" in server.messages[0]
+        # A free-mail From address through a non-Gmail server would be rejected on send: the test says so.
+        client.put("/api/admin/integrations/credentials/SMTP_FROM", json={"value": "Mindalgi <someone@gmail.com>"})
+        r = client.post("/api/admin/integrations/smtp/test").json()
+        assert r["ok"] is False and "domain you own" in r["message"]
     finally:
-        for name in ("SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_FROM"):
+        for name in ("SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_FROM", "SMTP_REPLY_TO"):
             client.delete(f"/api/admin/integrations/credentials/{name}")
         server.sock.close()
 

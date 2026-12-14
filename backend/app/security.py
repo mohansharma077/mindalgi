@@ -76,6 +76,8 @@ KNOWN_CREDENTIALS: dict[str, dict] = {
                       "help": "From your email provider. For Gmail, an App Password (not your Google password)."},
     "SMTP_FROM": {"integration": "smtp", "group": "Email", "label": "From address", "secret": False,
                   "help": "e.g. Mindalgi <no-reply@yourdomain.com>. Must be a sender your provider has verified."},
+    "SMTP_REPLY_TO": {"integration": "smtp", "group": "Email", "label": "Reply-To address (optional)", "secret": False,
+                      "help": "Where replies go, e.g. your Gmail inbox. Leave empty to send replies to the From address."},
 }
 
 

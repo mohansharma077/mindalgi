@@ -179,7 +179,7 @@ def overview(db: Session) -> list[dict]:
 
 
 # Not needed for an integration to count as configured.
-OPTIONAL_FIELDS = {"SMTP_PORT", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD", "STRIPE_WEBHOOK_SECRET"}
+OPTIONAL_FIELDS = {"SMTP_PORT", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_REPLY_TO", "STRIPE_WEBHOOK_SECRET"}
 
 
 def set_enabled(db: Session, integration: str, enabled: bool, *, actor: str) -> None:
