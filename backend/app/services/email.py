@@ -98,6 +98,36 @@ def _sender_domain_problem(cfg: dict) -> str | None:
             f"{domain}'s own server instead.")
 
 
+def _resend_domain_problem(cfg: dict) -> str | None:
+    """Resend accepts the SMTP sign-in but rejects each message until the From domain is fully verified, so ask
+    its API (with the same key) what state the domain is in. Keys limited to sending can't read this: skip then."""
+    if "resend.com" not in cfg["host"].lower() or not cfg.get("password"):
+        return None
+    domain = parseaddr(cfg["from"])[1].rpartition("@")[2].lower()
+    try:
+        import httpx
+
+        r = httpx.get("https://api.resend.com/domains", headers={"Authorization": f"Bearer {cfg['password']}"},
+                      timeout=15)
+        if r.status_code != 200:
+            return None
+        match = next((d for d in r.json().get("data", []) if d.get("name", "").lower() == domain), None)
+        if match is None:
+            return f"{domain} isn't added to this Resend account (Resend → Domains), or the key belongs to another team."
+        if match.get("status") == "verified":
+            return None
+        detail = httpx.get(f"https://api.resend.com/domains/{match['id']}",
+                           headers={"Authorization": f"Bearer {cfg['password']}"}, timeout=15).json()
+        pending = [f"{x.get('type')} {x.get('name')}" for x in detail.get("records", [])
+                   if x.get("status") != "verified" and x.get("record") != "Receiving"]
+        if not pending:
+            return None  # only the optional receiving (MX) record is waiting; sending works
+        return (f"Resend hasn't verified {domain} yet (status: {match.get('status')}); still pending: "
+                f"{', '.join(pending)}. Check those DNS records, then press Verify in Resend → Domains.")
+    except Exception:
+        return None  # the check is advisory; never block on it
+
+
 def check_connection(db: Session) -> str:
     """Connect and authenticate without sending anything. Raises EmailSendError with the server's reason."""
     cfg = smtp_config(db)
@@ -115,7 +145,7 @@ def check_connection(db: Session) -> str:
             if hints:
                 reason += " (" + "; ".join(hints) + ")"
         raise EmailSendError(reason) from e
-    problem = _sender_domain_problem(cfg)
+    problem = _sender_domain_problem(cfg) or _resend_domain_problem(cfg)
     if problem:
         raise EmailSendError(f"Connected and signed in to {cfg['host']}, but emails would still fail: {problem}")
     auth = "and signed in" if cfg.get("username") and cfg.get("password") else "(no username/password set, so no sign-in tried)"
