@@ -10,6 +10,7 @@ import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useState } from "react";
 import { api, fmt, isPublicPath, registerConfirmHandler, registerLimitHandler, useData } from "@/lib/api";
 import { canManage, Me, MeContext } from "@/lib/session";
+import Landing from "./Landing";
 import { Button, Modal, Skeleton, Toaster } from "./ui";
 
 const NAV = [
@@ -203,6 +204,18 @@ function PublicShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
       <main className="mx-auto max-w-[1200px] px-4 pb-16 pt-6 md:px-8">{children}</main>
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 py-6 text-xs text-muted md:flex-row md:items-center md:justify-between md:px-8">
+          <span>© {new Date().getFullYear()} Mindalgi</span>
+          <nav className="flex flex-wrap gap-x-5 gap-y-2">
+            <Link href="/" className="hover:text-cream">Home</Link>
+            <Link href="/pricing" className="hover:text-cream">Pricing</Link>
+            <Link href="/terms" className="hover:text-cream">Terms of Service</Link>
+            <Link href="/privacy" className="hover:text-cream">Privacy Policy</Link>
+            <a href="mailto:mindalgi.studio@gmail.com" className="hover:text-cream">Contact</a>
+          </nav>
+        </div>
+      </footer>
       <Toaster />
     </div>
   );
@@ -213,14 +226,20 @@ export default function Shell({ children }: { children: ReactNode }) {
   const pub = isPublicPath(path);
   const { data: me, error: meError, reload: reloadMe } = useData<Me>(pub ? null : "/api/auth/me", 60000);
   const { data: pubMe } = useData<Me>(pub && path.startsWith("/pricing") ? "/api/auth/me" : null);
+  const [anonymous, setAnonymous] = useState(false);
   useEffect(() => {
-    // Not signed in (or the session expired): go to sign-in and come back here afterwards.
+    // Not signed in (or the session expired): the home page shows the public site; anywhere else goes to
+    // sign-in and comes back afterwards.
     if (pub || !meError) return;
     if (String(meError).includes("verify your email")) { window.location.href = "/verify-email"; return; }
     api<any>("/api/auth/status").then((st) => {
-      if (!st.signed_in) window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+      if (st.signed_in) return;
+      if (window.location.pathname === "/") setAnonymous(true);
+      else window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }).catch(() => {});
   }, [pub, meError]);
+  if (anonymous && path === "/" && !me)
+    return <MeContext.Provider value={{ me: null, reload: () => {} }}><PublicShell><Landing /></PublicShell></MeContext.Provider>;
   if (pub) {
     // Pricing is public, but signed-in users see it inside their studio.
     if (path.startsWith("/pricing") && pubMe) return <StudioShell me={pubMe} reload={() => {}}>{children}</StudioShell>;

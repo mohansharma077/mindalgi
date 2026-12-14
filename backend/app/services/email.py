@@ -64,6 +64,19 @@ def _connect(cfg: dict, timeout: float = 20) -> smtplib.SMTP:
     return conn
 
 
+def _gmail_hints(cfg: dict) -> list[str]:
+    """Common Gmail mistakes, worked out without revealing the password."""
+    if "gmail.com" not in cfg["host"] and "googlemail.com" not in cfg["host"]:
+        return []
+    hints = []
+    if "@" not in (cfg.get("username") or ""):
+        hints.append("for Gmail the username is your full address, e.g. name@gmail.com")
+    if len((cfg.get("password") or "").replace(" ", "")) != 16:
+        hints.append("Gmail needs a 16-letter App Password from myaccount.google.com/apppasswords, "
+                     "not your normal Google password")
+    return hints
+
+
 def check_connection(db: Session) -> str:
     """Connect and authenticate without sending anything. Raises EmailSendError with the server's reason."""
     cfg = smtp_config(db)
@@ -74,7 +87,13 @@ def check_connection(db: Session) -> str:
         conn.noop()
         conn.quit()
     except (smtplib.SMTPException, OSError, ValueError) as e:
-        raise EmailSendError(redact(f"{type(e).__name__}: {e}")) from e
+        reason = redact(f"{type(e).__name__}: {e}")
+        if isinstance(e, (smtplib.SMTPAuthenticationError, smtplib.SMTPServerDisconnected)) and cfg.get("username"):
+            reason += ". The server refused the sign-in: check the username and password"
+            hints = _gmail_hints(cfg)
+            if hints:
+                reason += " (" + "; ".join(hints) + ")"
+        raise EmailSendError(reason) from e
     auth = "and signed in" if cfg.get("username") and cfg.get("password") else "(no username/password set, so no sign-in tried)"
     return f"Connected to {cfg['host']}:{cfg['port']} ({cfg['security']}) {auth}"
 

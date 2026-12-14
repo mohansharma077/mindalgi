@@ -42,7 +42,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
-export const PUBLIC_PATHS = ["/login", "/signup", "/pricing", "/invite", "/verify-email", "/forgot-password", "/reset-password"];
+export const PUBLIC_PATHS = ["/login", "/signup", "/pricing", "/invite", "/verify-email", "/forgot-password", "/reset-password", "/terms", "/privacy"];
 export const isPublicPath = (p: string) => PUBLIC_PATHS.some((x) => p === x || p.startsWith(x + "/"));
 
 // ---------------------------------------------------------------- out of credits / plan limit
