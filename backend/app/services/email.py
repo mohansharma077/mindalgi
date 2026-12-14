@@ -77,6 +77,27 @@ def _gmail_hints(cfg: dict) -> list[str]:
     return hints
 
 
+# Free mailbox domains: only the provider's own SMTP server may send as them. Services like Resend, SES,
+# Postmark or SendGrid require a domain you own and have verified with them.
+_FREE_MAIL = {
+    "gmail.com": ("gmail.com", "google"), "googlemail.com": ("gmail.com", "google"),
+    "outlook.com": ("office365", "outlook"), "hotmail.com": ("office365", "outlook"), "live.com": ("office365", "outlook"),
+    "yahoo.com": ("yahoo",), "icloud.com": ("mail.me.com", "icloud"), "aol.com": ("aol",),
+    "proton.me": ("proton",), "protonmail.com": ("proton",),
+}
+
+
+def _sender_domain_problem(cfg: dict) -> str | None:
+    addr = parseaddr(cfg["from"])[1].lower()
+    domain = addr.rpartition("@")[2]
+    hosts = _FREE_MAIL.get(domain)
+    if not hosts or any(h in cfg["host"].lower() for h in hosts):
+        return None
+    return (f"the From address is a {domain} address, and {cfg['host']} only sends from a domain you own and have "
+            f"verified with it. Use an address on your own domain (e.g. no-reply@yourdomain.com), or send through "
+            f"{domain}'s own server instead.")
+
+
 def check_connection(db: Session) -> str:
     """Connect and authenticate without sending anything. Raises EmailSendError with the server's reason."""
     cfg = smtp_config(db)
@@ -94,6 +115,9 @@ def check_connection(db: Session) -> str:
             if hints:
                 reason += " (" + "; ".join(hints) + ")"
         raise EmailSendError(reason) from e
+    problem = _sender_domain_problem(cfg)
+    if problem:
+        raise EmailSendError(f"Connected and signed in to {cfg['host']}, but emails would still fail: {problem}")
     auth = "and signed in" if cfg.get("username") and cfg.get("password") else "(no username/password set, so no sign-in tried)"
     return f"Connected to {cfg['host']}:{cfg['port']} ({cfg['security']}) {auth}"
 
