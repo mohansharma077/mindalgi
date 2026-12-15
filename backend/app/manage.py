@@ -41,9 +41,10 @@ def _find(db, email: str) -> User:
     return u
 
 
-def _backup(to: str | None, keep: int) -> int:
+def _backup(to: str | None, keep: int, if_older_than: float | None = None) -> int:
     """Online SQLite backup (consistent even while the server is writing), checked before old copies are pruned."""
     import sqlite3
+    import time
     from datetime import datetime
     from pathlib import Path
 
@@ -56,7 +57,15 @@ def _backup(to: str | None, keep: int) -> int:
     src = Path(url.removeprefix("sqlite:///"))
     folder = Path(to) if to else DATA_DIR / "backups"
     folder.mkdir(parents=True, exist_ok=True)
+    if if_older_than:
+        newest = max((f.stat().st_mtime for f in folder.glob("mindalgi-*.db")), default=0)
+        if time.time() - newest < if_older_than * 3600:
+            return 0  # a recent backup exists: nothing to do (called every few minutes by the start script)
     dest = folder / f"mindalgi-{datetime.now():%Y%m%d-%H%M%S}.db"
+    n = 1
+    while dest.exists():  # never overwrite an existing backup
+        dest = folder / f"mindalgi-{datetime.now():%Y%m%d-%H%M%S}-{n}.db"
+        n += 1
     s, d = sqlite3.connect(src), sqlite3.connect(dest)
     try:
         s.backup(d)
@@ -73,9 +82,11 @@ def _backup(to: str | None, keep: int) -> int:
     old = copies[:-max(1, keep)]
     for f in old:
         f.unlink()
-    print(f"Backed up to {dest} ({dest.stat().st_size // 1024} KB). Removed {len(old)} older backup(s).")
-    print("The encryption key is NOT in this file: keep a separate copy of backend/data/.master_key "
-          "(or MINDALGI_MASTER_KEY), or saved API keys can't be read after a restore.")
+    print(f"{datetime.now():%Y-%m-%d %H:%M}  Backed up to {dest} ({dest.stat().st_size // 1024} KB). "
+          f"Removed {len(old)} older backup(s).")
+    print("The encryption key is NOT in this backup, on purpose: keep a copy of backend/data/.master_key "
+          "(or MINDALGI_MASTER_KEY) somewhere separate, e.g. a password manager, or saved API keys can't be read "
+          "after a restore.")
     return 0
 
 
@@ -95,9 +106,11 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("backup", help="Copy the database safely while the app runs; keeps the newest N copies")
     b.add_argument("--to", default=None, help="Folder for backups (default backend/data/backups)")
     b.add_argument("--keep", type=int, default=14, help="How many backups to keep (default 14)")
+    b.add_argument("--if-older-than", type=float, default=None, metavar="HOURS",
+                   help="Only back up if the newest backup is older than this (for frequent scheduled runs)")
     args = ap.parse_args(argv)
     if args.cmd == "backup":
-        return _backup(args.to, args.keep)
+        return _backup(args.to, args.keep, args.if_older_than)
 
     init_db()
     db = SessionLocal()

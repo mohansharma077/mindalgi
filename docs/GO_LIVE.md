@@ -16,10 +16,14 @@ top to bottom; each item says why it matters.
   Arguments: `-m app.manage backup --to D:\MindalgiBackups`, Start in: the `backend` folder).
   Put the folder on a different disk or a synced drive. A backup on the same disk doesn't survive a disk failure.
 
-  **On this PC it's already scheduled:** the Task Scheduler task "Mindalgi daily backup" runs daily at 13:00,
-  or as soon as you sign in if the PC was off at that time. It writes to `backend/data/backups`, which OneDrive
-  syncs to the cloud, and logs to `backup.log` there. A short console window may flash while it runs. To check
-  it: Task Scheduler → Task Scheduler Library → Mindalgi daily backup → Last Run Result (0x0 means it worked).
+  **On this PC it's automatic:** `deploy/start-mindalgi.ps1` (run by the "Mindalgi server" task every 5 minutes)
+  makes a backup whenever the newest one is over 20 hours old, so there's one a day whenever the PC is on,
+  whatever the time. They go to `%OneDrive%\Mindalgi Backups` (synced to the cloud, outside the project folder);
+  the newest 14 are kept. Each run is logged in `backend/data/logs/start.log` ("backup: …" or "backup FAILED").
+  (The older "Mindalgi daily backup" task at 13:00 never ran because the PC was off then; it's disabled.)
+  **To restore:** stop the backend, copy a `mindalgi-*.db` over `backend/data/viralmind.db` (delete the `-wal`
+  and `-shm` files next to it), make sure the same `.master_key` is in place, start again. Tested 2026-12-15:
+  the backup opened clean and all 12 saved API keys decrypted.
 - [ ] **Keep a separate, safe copy of the encryption key**, `backend/data/.master_key` (or set
   `MINDALGI_MASTER_KEY`). It isn't in the database backups on purpose. Without it, a restored database can't
   read any saved API key, email password or TikTok connection. Store it in a password manager, not next to the

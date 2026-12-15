@@ -50,3 +50,19 @@ if (Get-Process cloudflared -ErrorAction SilentlyContinue) {
 } else {
     Write-Log "tunnel NOT started: cloudflared isn't installed at $cloudflared"
 }
+
+# Database backup: at most one a day (skipped while the newest is under 20 h old), so it happens whenever this PC
+# is on, whatever the time. Kept in OneDrive, outside the project, with the encryption key; the newest 14 are kept.
+$backups = if ($env:OneDrive) { Join-Path $env:OneDrive "Mindalgi Backups" } else { Join-Path $root "backend\data\backups" }
+Push-Location (Join-Path $root "backend")
+$ErrorActionPreference = "Continue"   # python's log lines on stderr aren't failures; the exit code says
+try {
+    $out = & ".venv\Scripts\python.exe" -m app.manage backup --to $backups --keep 14 --if-older-than 20 2>&1 |
+        ForEach-Object { "$_" } | Where-Object { $_ -notmatch " INFO " }
+    if ($LASTEXITCODE -ne 0) { Write-Log "backup FAILED: $($out -join ' ')" }
+    elseif ($out) { Write-Log "backup: $($out -join ' ')" }
+} catch {
+    Write-Log "backup FAILED: $_"
+} finally {
+    Pop-Location
+}
