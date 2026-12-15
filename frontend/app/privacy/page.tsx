@@ -6,7 +6,7 @@ const CONTACT = "mindalgi.studio@gmail.com";
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy Policy" updated="14 December 2026" draft>
+    <LegalPage title="Privacy Policy" updated="15 December 2026">
       <p>
         This policy explains what Mindalgi (&ldquo;we&rdquo;) collects when you use the Mindalgi creator studio, why, who
         it&apos;s shared with, and the choices you have. Questions: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
@@ -17,6 +17,7 @@ export default function Privacy() {
         <li><b>Account details:</b> your name, email address, and a one-way hash of your password (never the password itself).</li>
         <li><b>Sign-in and security records:</b> when you sign in, your session, the IP address used, failed sign-in attempts, and one-time links for confirming your email or resetting your password (stored only as hashes).</li>
         <li><b>Your content:</b> the ideas, scripts, storyboards, images, audio and videos you create or upload, and your studio settings.</li>
+        <li><b>Videos you give the AI Video Clipper:</b> the long videos you upload, the direct video links you paste, and any live stream you choose to record, plus the transcripts and clips made from them. Transcription and finding moments run on Mindalgi&apos;s own server. Only if AI ranking is switched on is the transcript text of the candidate moments (never the video) sent to Anthropic, to help choose and title clips.</li>
         <li><b>TikTok data, if you connect TikTok:</b> your TikTok display name, username, avatar, follower and video counts, the list of your videos with their view, like, comment and share counts, and the access tokens TikTok issues (stored encrypted). We never see or store your TikTok password.</li>
         <li><b>Billing:</b> your plan, credit balance and usage. Card details are handled by Stripe and never reach our servers; we keep Stripe&apos;s customer and subscription references and your invoice history.</li>
         <li><b>Activity log:</b> a record of important account actions (for example a password change or a publication being approved) for security and support.</li>

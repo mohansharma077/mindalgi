@@ -6,7 +6,7 @@ const CONTACT = "mindalgi.studio@gmail.com";
 
 export default function Terms() {
   return (
-    <LegalPage title="Terms of Service" updated="14 December 2026" draft>
+    <LegalPage title="Terms of Service" updated="15 December 2026">
       <p>
         These terms cover your use of Mindalgi, an online studio for researching, creating and publishing short-form
         videos. By creating an account you agree to them. Questions: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
@@ -22,6 +22,7 @@ export default function Terms() {
       <ul>
         <li>You own the content you create with Mindalgi. You give us permission to store, process and render it, and to send it to the services you ask us to (for example TikTok), only to provide the studio to you.</li>
         <li>You&apos;re responsible for having the rights to everything you upload or publish, including footage, music, voices and likenesses. Don&apos;t imitate real people without their permission.</li>
+        <li>The AI Video Clipper is for video you own or are authorised to clip and repost. Only upload, link to or record such video. Mindalgi doesn&apos;t download videos from YouTube, TikTok, Instagram, Facebook, Twitch or similar platforms, and doesn&apos;t record encrypted or DRM-protected streams: export your own videos from those platforms with their official tools and upload the file.</li>
         <li>AI-generated output can be wrong. Check facts before you publish, and label AI-generated content where the platform requires it.</li>
       </ul>
 

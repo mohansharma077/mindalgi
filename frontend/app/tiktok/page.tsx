@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Badge, Button, Card, Empty, Notice, PageHeader, Skeleton, Stat, toast } from "@/components/ui";
 import { api, fmt, useData } from "@/lib/api";
 import { useQueryParam } from "@/lib/useQuery";
+import { useMe } from "@/lib/session";
 
 const SCOPE_INFO: Record<string, string> = {
   "user.info.basic": "Display name & avatar",
@@ -13,11 +14,13 @@ const SCOPE_INFO: Record<string, string> = {
   "user.info.stats": "Follower, like and video counts",
   "video.list": "Your public videos and their view/like/comment/share counts",
   "video.upload": "Send videos to your TikTok inbox as drafts",
-  "video.publish": "Direct Post (private-only until your app passes TikTok’s audit)",
+  "video.publish": "Post directly to your TikTok, only after you approve each post",
 };
 
 export default function TikTokPage() {
   const { data, reload } = useData<any>("/api/tiktok/status");
+  const { me } = useMe();
+  const isAdmin = me?.user.role === "ADMIN";
   const err = useQueryParam("error");
   const ok = useQueryParam("connected");
   const [busy, setBusy] = useState(false);
@@ -33,8 +36,10 @@ export default function TikTokPage() {
 
       {!data.configured ? (
         <Card>
-          <Notice tone="warn">TikTok developer credentials are missing. Follow the steps below, then add <b>TIKTOK_CLIENT_KEY</b> and <b>TIKTOK_CLIENT_SECRET</b> in <Link href="/settings" className="underline">Settings</Link>.</Notice>
-          <Setup redirect={data.redirect_uri} />
+          {isAdmin ? <>
+            <Notice tone="warn">TikTok developer credentials are missing. Follow the steps below, then add <b>TIKTOK_CLIENT_KEY</b> and <b>TIKTOK_CLIENT_SECRET</b> in <Link href="/admin?tab=integrations" className="underline">Admin → Integrations</Link>.</Notice>
+            <Setup redirect={data.redirect_uri} />
+          </> : <Notice>Connecting TikTok isn&apos;t available right now. You can still make videos and post them by hand from the Publishing Calendar.</Notice>}
         </Card>
       ) : !acc ? (
         <Card>
@@ -49,7 +54,7 @@ export default function TikTokPage() {
               setBusy(true);
               try { const r = await api("/api/tiktok/connect", { method: "POST" }); window.location.href = r.authorize_url; } catch (e: any) { toast.error(e.message); setBusy(false); }
             }}>Continue to TikTok</Button>
-            <p className="mt-3 text-[11px] text-muted">Redirect URI registered in your TikTok app must be exactly: <code className="text-soft">{data.redirect_uri}</code></p>
+            {isAdmin && <p className="mt-3 text-[11px] text-muted">Admin only: the redirect URI registered in the TikTok developer app must be exactly <code className="text-soft">{data.redirect_uri}</code></p>}
           </div>
         </Card>
       ) : (
@@ -97,16 +102,15 @@ export default function TikTokPage() {
       <Card title="What TikTok allows (and what it doesn’t)" className="mt-4">
         <div className="grid gap-4 text-xs leading-relaxed text-muted md:grid-cols-2">
           <ul className="space-y-1.5">
-            <li>✓ OAuth connection, profile & follower stats (Login Kit + Display API)</li>
+            <li>✓ Sign in on TikTok&apos;s own page; your profile and follower stats</li>
             <li>✓ Send to inbox as draft (<b className="text-soft">video.upload</b>) — you finish posting in the app</li>
-            <li>✓ Direct Post (<b className="text-soft">video.publish</b>) — <b className="text-amber">private (SELF_ONLY) only until TikTok audits your app</b></li>
+            <li>✓ Direct Post (<b className="text-soft">video.publish</b>) — <b className="text-amber">private (&quot;Only me&quot;) until TikTok finishes reviewing Mindalgi</b></li>
             <li>✓ Views, likes, comments, shares per video</li>
-            <li>✓ AI-generated content label via the post API</li>
           </ul>
           <ul className="space-y-1.5">
-            <li>✗ Scheduling on TikTok’s side — Mindalgi schedules locally and uploads at the chosen time (the app must be running)</li>
+            <li>✗ Scheduling on TikTok&apos;s side — Mindalgi sends your approved post at the time you choose</li>
             <li>✗ Reading comments, saves, watch time, retention — enter from TikTok Studio manually</li>
-            <li>✗ Trend lists — no public API; reviewed manually</li>
+            <li>✗ Trend lists — TikTok has no public API for them; Discover uses public sources and says so</li>
             <li>✗ Password login or browser automation — never used</li>
           </ul>
         </div>
@@ -130,6 +134,8 @@ function Setup({ redirect }: { redirect: string }) {
 
 
 function Capabilities() {
+  const { me } = useMe();
+  const isAdmin = me?.user.role === "ADMIN";
   const { data: cap, reload } = useData<any>("/api/tiktok/capabilities");
   if (!cap) return null;
   const modeLabel: Record<string, string> = { direct: "Direct Post", draft: "Send to TikTok drafts", manual: "Manual upload" };
@@ -149,7 +155,10 @@ function Capabilities() {
             <div className="text-muted">Publishing method Mindalgi will use</div>
             <div className="mt-0.5 text-base font-semibold text-cream">{modeLabel[cap.recommended_mode]}</div>
           </div>
-          {cap.creator_info && (
+          {!isAdmin && cap.likely_unaudited && (
+            <Notice>Until TikTok finishes reviewing Mindalgi, posts sent directly can only be private (&quot;Only me&quot;). Drafts sent to your TikTok inbox work normally: you finish and post them in the TikTok app.</Notice>
+          )}
+          {isAdmin && cap.creator_info && (
             <div className="rounded-xl border border-line bg-black/20 p-3">
               <div className="text-muted">Live creator_info from TikTok</div>
               <div className="mt-1">Privacy options: {cap.creator_info.privacy_level_options?.join(", ") || "—"}</div>
@@ -157,8 +166,8 @@ function Capabilities() {
               {cap.likely_unaudited && <div className="mt-1 text-amber">Only SELF_ONLY is offered, so your app is most likely unaudited: Direct Posts will be private until TikTok approves your app's audit.</div>}
             </div>
           )}
-          {cap.creator_info_error && <Notice tone="warn">creator_info check failed: {cap.creator_info_error}</Notice>}
-          <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted">{cap.notes.map((n: string) => <li key={n}>{n}</li>)}</ul>
+          {isAdmin && cap.creator_info_error && <Notice tone="warn">creator_info check failed: {cap.creator_info_error}</Notice>}
+          {isAdmin && <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted">{cap.notes.map((n: string) => <li key={n}>{n}</li>)}</ul>}
         </div>
       </div>
     </Card>
