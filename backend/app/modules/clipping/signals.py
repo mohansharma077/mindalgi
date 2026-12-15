@@ -16,8 +16,8 @@ from typing import Callable
 
 import numpy as np
 
-from ..config import DATA_DIR
-from . import media
+from ...config import DATA_DIR
+from ...services import media
 
 SR = 16000
 HOP = 0.1  # seconds per energy frame

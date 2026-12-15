@@ -42,6 +42,11 @@ DEFAULTS: dict[str, Any] = {
         "fallback_posting_hours": [12, 19],  # used only until real account data exists
     },
     # ---- platform settings (admin only; shared by every workspace)
+    "clipping_platform": {
+        "sources": {"upload": True, "direct_url": True, "hls": True},  # import sources switched on for everyone
+        "live_max_concurrent": 2,     # live recordings running at once across the platform
+        "live_segment_s": 60,         # recorded and scanned for highlights one segment at a time
+    },
     "billing": {
         "currency": "gbp",
         "credits_per_usd": 250,            # credits charged per $1 of provider list cost (sets the margin)
@@ -61,6 +66,7 @@ DEFAULTS: dict[str, Any] = {
     "platform_budget": {"daily_limit_usd": 50.0, "monthly_limit_usd": 800.0, "allow_paid_calls": True},
     "clipping": {"min_len": 20, "max_len": 60, "max_clips": 8, "min_score": 45, "whisper_model": "base.en",
                  "max_source_minutes": 180, "max_upload_mb": 4096},
+    "clipping_brand": {"logo_path": None},  # the workspace logo for clip overlays
     "render": {"fps": 30, "crf": 21, "preset": "medium", "default_style": "cinematic", "music_volume": 0.12},
     "research": {"ideas_per_cycle": 30, "territories": [
         "human psychology", "mind-blowing facts", "philosophical questions", "mysterious stories",
@@ -83,7 +89,7 @@ DEFAULTS: dict[str, Any] = {
 
 
 # Shared by the whole platform and editable only by admins. Everything else is per workspace.
-PLATFORM_KEYS = {"models", "media_providers", "billing", "platform_budget"}
+PLATFORM_KEYS = {"models", "media_providers", "billing", "platform_budget", "clipping_platform"}
 
 
 def _merge(base: Any, value: Any) -> Any:

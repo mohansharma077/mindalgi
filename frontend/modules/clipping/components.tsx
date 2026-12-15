@@ -1,11 +1,12 @@
 "use client";
 
 import clsx from "clsx";
-import { Download, Film, Link2, Play, Scissors, Send, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
+import { Download, Film, Link2, Play, Radio, Scissors, Send, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, fmt, useData } from "@/lib/api";
-import ScheduleModal from "./ScheduleModal";
-import { Badge, Button, Field, Input, Modal, Notice, ScoreRing, Select, StatusBadge, Tabs, Textarea, Toggle, toast } from "./ui";
+import Timeline from "./Timeline";
+import ScheduleModal from "@/components/ScheduleModal";
+import { Badge, Button, Field, Input, Modal, Notice, ScoreRing, Select, StatusBadge, Tabs, Textarea, Toggle, toast } from "@/components/ui";
 
 export const tc = (t: number) => {
   const s = Math.max(0, t);
@@ -43,9 +44,12 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const { data: sources } = useData<any[]>("/api/clipping/sources");
+  const on = (k: string) => !sources || !!sources.find((s) => s.key === k)?.enabled;
+  const exportOnly = (sources || []).filter((s) => s.status === "export_upload");
 
   const submit = async () => {
-    if (!rights) return toast.error("Please confirm you have the rights to clip this video.");
+    if (!rights) return toast.error(mode === "live" ? "Please confirm you're authorised to record this stream." : "Please confirm you have the rights to clip this video.");
     setBusy(true);
     try {
       if (mode === "upload") {
@@ -64,6 +68,10 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
         }
         toast.ok("Uploaded — ready to analyse");
         onCreated(p);
+      } else if (mode === "live") {
+        const p = await api("/api/clipping/live", { body: { url, title, rights_confirmed: true } });
+        toast.ok("Recording — highlights appear every minute");
+        onCreated(p);
       } else {
         const p = await api("/api/clipping/projects/link", { body: { url, title, rights_confirmed: true } });
         toast.ok("Link accepted — downloading in the background");
@@ -71,7 +79,7 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
       }
       setFile(null); setUrl(""); setTitle(""); setRights(false);
     } catch (e: any) {
-      toast.error(e.message || String(e));
+      toast.error(e?.detail?.message || e.message || String(e));
     } finally {
       setBusy(false);
       setPct(null);
@@ -81,7 +89,8 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
   return (
     <div className="space-y-4">
       <Tabs value={mode} onChange={setMode} tabs={[{ id: "upload", label: <span className="flex items-center gap-1.5"><Upload className="h-3.5 w-3.5" />Upload file</span> },
-        { id: "link", label: <span className="flex items-center gap-1.5"><Link2 className="h-3.5 w-3.5" />Direct video link</span> }]} />
+        ...(on("direct_url") || on("hls") ? [{ id: "link", label: <span className="flex items-center gap-1.5"><Link2 className="h-3.5 w-3.5" />Video link</span> }] : []),
+        ...(on("hls") ? [{ id: "live", label: <span className="flex items-center gap-1.5"><Radio className="h-3.5 w-3.5" />Live stream</span> }] : [])]} />
       {mode === "upload" ? (
         <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}
@@ -93,25 +102,41 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
           <div className="mt-1 text-xs text-muted">{file ? `${(file.size / 1e6).toFixed(0)} MB` : "MP4, MOV, MKV, WEBM · podcasts, interviews, talks, streams, vlogs"}</div>
           <input ref={input} type="file" accept="video/*,.mkv" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </div>
+      ) : mode === "live" ? (
+        <div className="space-y-2">
+          <Field label="Live stream link (HLS)" hint="https://…/live/index.m3u8">
+            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://stream.example.com/live/show.m3u8" />
+          </Field>
+          <Notice>Records an unencrypted HLS stream you own or are authorised to record (your own streaming server, encoder or CDN). Every minute is transcribed and scanned, and highlights appear with timestamps while it runs. When the stream ends or you stop it, the recording becomes a source with ready-made clips. Uses analysis credits per minute recorded. Encrypted (DRM) streams and platform links are refused.</Notice>
+        </div>
       ) : (
         <div className="space-y-2">
-          <Field label="Direct link to a video file" hint="https://…/episode.mp4">
+          <Field label="Link to a video file or a finished HLS stream" hint="https://…/episode.mp4 or …/replay.m3u8">
             <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://cdn.example.com/podcast-ep12.mp4" />
           </Field>
-          <Notice>Links must point straight at a video file (your CDN, cloud storage “direct download” links, a podcast host’s media URL). YouTube, TikTok, Instagram and other platform page links are refused because their terms forbid downloading — export your own original from the platform (e.g. YouTube Studio → Download) and upload it.</Notice>
+          <Notice>Links must return the video itself: your CDN, cloud storage “direct download” links, a podcast host’s media URL, or a finished .m3u8 stream.</Notice>
         </div>
+      )}
+      {mode !== "upload" && exportOnly.length > 0 && (
+        <details className="rounded-xl border border-line bg-black/10 px-3 py-2 text-xs">
+          <summary className="cursor-pointer text-soft">Video on YouTube, Twitch, TikTok, Instagram or Facebook?</summary>
+          <p className="mt-2 text-muted">These platforms don’t let other apps download their videos, so their links can’t be imported. Export your own video with the platform’s own tool, then upload the file:</p>
+          <ul className="mt-2 space-y-1.5">
+            {exportOnly.map((s) => <li key={s.key}><span className="text-cream">{s.name}:</span> <span className="text-muted">{s.detail}</span></li>)}
+          </ul>
+        </details>
       )}
       <Field label="Title (optional)"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Podcast ep. 12 — sleep science" /></Field>
       <label className="flex items-start gap-2 text-xs text-soft">
         <input type="checkbox" className="mt-0.5 accent-violet-500" checked={rights} onChange={(e) => setRights(e.target.checked)} />
-        I own this video or have permission to clip and repost it.
+        {mode === "live" ? "I own this stream or am authorised to record, clip and repost it." : "I own this video or have permission to clip and repost it."}
       </label>
       {pct !== null && (
         <div><div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-teal transition-all" style={{ width: `${Math.round(pct * 100)}%` }} /></div>
           <div className="mt-1 text-[11px] text-muted">{pct < 1 ? `Uploading ${Math.round(pct * 100)}%` : "Reading video…"}</div></div>
       )}
       <Button variant="primary" loading={busy} onClick={submit} disabled={mode === "upload" ? !file : url.length < 8}>
-        <Scissors className="h-4 w-4" />{mode === "upload" ? "Upload & prepare" : "Fetch video"}
+        {mode === "live" ? <Radio className="h-4 w-4" /> : <Scissors className="h-4 w-4" />}{mode === "upload" ? "Upload & prepare" : mode === "live" ? "Start recording" : "Fetch video"}
       </Button>
     </div>
   );
@@ -237,6 +262,53 @@ export function SourcePlayer({ src, range, seekTo, onTime }: { src: string; rang
 }
 
 // ---------------------------------------------------------------- clip editor
+const FORMATS = [["9:16", "TikTok, Reels, Shorts", "Vertical 1080×1920"], ["1:1", "Feed posts", "Square 1080×1080"], ["16:9", "YouTube, X", "Landscape 1920×1080"]];
+const ASPECT_CLASS: Record<string, string> = { "9:16": "aspect-[9/16] max-w-[340px]", "1:1": "aspect-square max-w-[420px]", "16:9": "aspect-video" };
+
+/** Logo overlay: the workspace's logo (uploaded once), its corner, size and opacity. */
+function BrandControls({ e, setE }: { e: any; setE: (k: string, v: any) => void }) {
+  const { data: brand, reload } = useData<any>("/api/clipping/brand");
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const upload = async (f: File) => {
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", f);
+      await uploadXHR("/api/clipping/brand/logo", form, () => {});
+      toast.ok("Logo saved for this workspace");
+      reload();
+    } catch (err: any) {
+      toast.error(err?.detail?.message || err?.detail || err.message);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-xl border border-line bg-black/10 p-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex h-10 w-20 items-center justify-center overflow-hidden rounded-md border border-line bg-[repeating-conic-gradient(#222_0%_25%,#333_0%_50%)] bg-[length:12px_12px]">
+          {brand?.logo_url ? <img src={brand.logo_url} alt="Workspace logo" className="max-h-full max-w-full object-contain" /> : <span className="text-[10px] text-muted">No logo</span>}
+        </div>
+        <Toggle checked={!!e.logo} onChange={(x) => { if (x && !brand?.logo_url) { toast.error("Upload your logo first"); return; } setE("logo", x); }} label="Logo overlay" />
+        <Button size="sm" loading={busy} onClick={() => file.current?.click()}><Upload className="h-3.5 w-3.5" />{brand?.logo_url ? "Replace logo" : "Upload logo"}</Button>
+        <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(x) => { const f = x.target.files?.[0]; if (f) upload(f); x.target.value = ""; }} />
+      </div>
+      {e.logo && (
+        <div className="mt-3 grid grid-cols-3 gap-3">
+          <Field label="Corner">
+            <Select value={e.logo_position || "top-right"} onChange={(x) => setE("logo_position", x.target.value)}>
+              <option value="top-left">Top left</option><option value="top-right">Top right</option>
+              <option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option>
+            </Select>
+          </Field>
+          <Field label={`Size ${Math.round((e.logo_size || 0.16) * 100)}%`}><input type="range" min={0.06} max={0.35} step={0.01} value={e.logo_size || 0.16} onChange={(x) => setE("logo_size", Number(x.target.value))} className="mt-3 w-full accent-violet-500" /></Field>
+          <Field label={`Opacity ${Math.round((e.logo_opacity || 0.9) * 100)}%`}><input type="range" min={0.2} max={1} step={0.05} value={e.logo_opacity || 0.9} onChange={(x) => setE("logo_opacity", Number(x.target.value))} className="mt-3 w-full accent-violet-500" /></Field>
+        </div>
+      )}
+      <div className="mt-2 text-[11px] text-muted">PNG with a transparent background works best. One logo per workspace; included from the Starter plan.</div>
+    </div>
+  );
+}
+
 const CAPTION_STYLES = [["pop", "Pop", "Bold caps, current word pops in yellow"], ["clean", "Clean", "Boxed sentence case, violet highlight"],
   ["karaoke", "Karaoke", "Words fill as they are spoken"], ["none", "None", "No captions"]];
 
@@ -284,12 +356,12 @@ export function ClipEditor({ clipId, project, open, onClose, onChanged }: { clip
         <div className="space-y-3">
           {v?.url ? (
             <>
-              <video key={v.url} src={v.url} controls className="mx-auto aspect-[9/16] max-h-[64vh] w-full max-w-[340px] rounded-xl bg-black" />
+              <video key={v.url} src={v.url} controls className={clsx("mx-auto max-h-[64vh] w-full rounded-xl bg-black", ASPECT_CLASS[v.edit_profile?.aspect || "9:16"])} />
               <div className="flex flex-wrap gap-1.5">
                 <a href={v.url} download><Button size="sm"><Download className="h-3.5 w-3.5" />Download MP4</Button></a>
                 <Button size="sm" variant="primary" onClick={() => setSchedule(true)} disabled={!v.validation?.ok}><Send className="h-3.5 w-3.5" />Publish to TikTok</Button>
               </div>
-              <div className="text-[11px] text-muted">{v.duration_s?.toFixed(1)}s · 1080×1920 · {v.validation?.ok ? "passed checks" : "failed checks"} · {v.edit_profile?.reframe} reframe · {v.edit_profile?.jump_cuts} jump cuts · {v.edit_profile?.removed_s}s of pauses removed</div>
+              <div className="text-[11px] text-muted">{v.duration_s?.toFixed(1)}s · {(v.edit_profile?.size || [1080, 1920]).join("×")} · {v.validation?.ok ? "passed checks" : "failed checks"} · {v.edit_profile?.reframe} reframe · {v.edit_profile?.jump_cuts} jump cuts · {v.edit_profile?.removed_s}s of pauses removed</div>
             </>
           ) : (
             <div className="mx-auto flex aspect-[9/16] max-h-[64vh] w-full max-w-[340px] flex-col items-center justify-center rounded-xl border border-dashed border-line bg-black/30 p-6 text-center text-xs text-muted">
@@ -305,6 +377,19 @@ export function ClipEditor({ clipId, project, open, onClose, onChanged }: { clip
           {tab === "edit" && (
             <div className="mt-4 space-y-4">
               <div>
+                <div className="mb-1.5 text-xs font-medium text-soft">Format</div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {FORMATS.map(([id, label, hint]) => (
+                    <button key={id} title={hint} onClick={() => setE("aspect", id)}
+                      className={clsx("rounded-lg border px-2 py-2 text-xs", (e.aspect || "9:16") === id ? "border-violet/60 bg-violet/10 text-cream" : "border-line text-muted hover:border-white/20")}>
+                      <div className="font-medium">{id}</div><div className="text-[10px] text-muted">{label}</div></button>
+                  ))}
+                  <Select value={e.quality || "1080p"} onChange={(x) => setE("quality", x.target.value)}>
+                    <option value="1080p">1080p</option><option value="720p">720p (smaller file)</option>
+                  </Select>
+                </div>
+              </div>
+              <div>
                 <div className="mb-1.5 text-xs font-medium text-soft">Captions</div>
                 <div className="grid grid-cols-4 gap-1.5">
                   {CAPTION_STYLES.map(([id, label, hint]) => (
@@ -316,9 +401,25 @@ export function ClipEditor({ clipId, project, open, onClose, onChanged }: { clip
                   <Toggle checked={e.highlight_keywords} onChange={(x) => setE("highlight_keywords", x)} label="Highlight keywords" />
                   <Toggle checked={e.caption_position === "middle"} onChange={(x) => setE("caption_position", x ? "middle" : "lower")} label="Centre captions" />
                 </div>
+                {e.caption_style !== "none" && (
+                  <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <Field label="Text colour"><input type="color" value={e.caption_color || "#FFFFFF"} onChange={(x) => setE("caption_color", x.target.value.toUpperCase())} className="h-9 w-full cursor-pointer rounded-lg border border-line bg-transparent" /></Field>
+                    <Field label="Active word"><input type="color" value={e.caption_highlight || "#00E0C6"} onChange={(x) => setE("caption_highlight", x.target.value.toUpperCase())} className="h-9 w-full cursor-pointer rounded-lg border border-line bg-transparent" /></Field>
+                    <Field label="Font">
+                      <Select value={e.caption_font || ""} onChange={(x) => setE("caption_font", x.target.value)}>
+                        <option value="">Default</option>
+                        {["Arial Black", "Bahnschrift", "Segoe UI Black", "Impact", "Verdana", "Georgia", "Consolas"].map((n) => <option key={n} value={n}>{n}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={`Size ${Math.round((e.caption_scale || 1) * 100)}%`}>
+                      <input type="range" min={0.7} max={1.4} step={0.05} value={e.caption_scale || 1} onChange={(x) => setE("caption_scale", Number(x.target.value))} className="mt-3 w-full accent-violet-500" />
+                    </Field>
+                  </div>
+                )}
               </div>
+              <BrandControls e={e} setE={setE} />
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Framing (9:16)">
+                <Field label="Framing">
                   <Select value={e.reframe} onChange={(x) => setE("reframe", x.target.value)}>
                     <option value="auto">Auto (track speaker / fit wide shots)</option>
                     <option value="track">Track speaker</option>
@@ -345,7 +446,20 @@ export function ClipEditor({ clipId, project, open, onClose, onChanged }: { clip
                 <Toggle checked={e.progress_bar} onChange={(x) => setE("progress_bar", x)} label="Progress bar" />
               </div>
               <div>
-                <div className="mb-1.5 text-xs font-medium text-soft">Trim (snaps to the nearest word)</div>
+                <div className="mb-1.5 text-xs font-medium text-soft">Timeline</div>
+                <Timeline clipId={clip.id} start={clip.start_s} end={clip.end_s} maxDur={project.duration_s || clip.end_s + 30}
+                  onChange={async (a, b) => {
+                    try {
+                      await api(`/api/clipping/clips/${clip.id}`, { method: "PATCH", body: { start_s: a, end_s: b, edit: { trim_start: 0, trim_end: 0 } } });
+                      setF({ ...f, edit: { ...e, trim_start: 0, trim_end: 0 } });
+                      toast.ok("Trim applied");
+                      onChanged(); reloadPlan();
+                    } catch (err: any) { toast.error(err.message); }
+                  }} />
+              </div>
+              <details className="rounded-xl border border-line bg-black/10 px-3 py-2">
+                <summary className="cursor-pointer text-xs text-muted">Fine trim without moving the clip</summary>
+                <div className="mt-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="w-12 text-muted">Start</span>
                   {[-2, -0.5, 0.5, 2].map((d) => <Button key={d} size="sm" onClick={() => nudge("trim_start", d)}>{d > 0 ? "+" : ""}{d}s</Button>)}
@@ -356,7 +470,8 @@ export function ClipEditor({ clipId, project, open, onClose, onChanged }: { clip
                   {[-2, -0.5, 0.5, 2].map((d) => <Button key={d} size="sm" onClick={() => nudge("trim_end", d)}>{d > 0 ? "+" : ""}{d}s</Button>)}
                   <span className="text-cream">{tc(clip.end_s + (e.trim_end || 0))} ({e.trim_end > 0 ? "+" : ""}{e.trim_end || 0}s)</span>
                 </div>
-              </div>
+                </div>
+              </details>
               {plan && (
                 <div className="rounded-xl border border-line bg-black/20 px-4 py-3 text-xs text-muted">
                   Cut plan (saved settings): <span className="text-cream">{plan.output_s}s</span> output from {(plan.window[1] - plan.window[0]).toFixed(1)}s ·

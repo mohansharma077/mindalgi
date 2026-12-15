@@ -498,7 +498,10 @@ def _owns_media(db: Session, rel: str) -> bool:
 
     checks = ((Asset, Asset.path), (Video, Video.path), (Video, Video.thumbnail_path),
               (ClipProject, ClipProject.source_path), (ClipProject, ClipProject.thumbnail_path))
-    return any(db.query(model.id).filter(col == rel).first() for model, col in checks)
+    if any(db.query(model.id).filter(col == rel).first() for model, col in checks):
+        return True
+    # the workspace's own clip logo (AI Video Clipper → Brand logo)
+    return (get_setting(db, "clipping_brand") or {}).get("logo_path") == rel
 
 
 def _404():

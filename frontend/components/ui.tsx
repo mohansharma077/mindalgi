@@ -69,7 +69,7 @@ export function Badge({ children, tone = "gray", className }: { children: ReactN
 const STATUS_TONE: Record<string, keyof typeof BADGE> = {
   discovered: "gray", researching: "amber", approved: "violet", in_production: "amber", ready_to_publish: "teal",
   published: "green", performing: "green", rejected: "rose", queued: "gray", rendering: "amber", rendered: "violet",
-  failed: "rose", awaiting_approval: "amber", scheduled: "violet", publishing: "amber", processing: "amber",
+  failed: "rose", recording: "rose", awaiting_approval: "amber", scheduled: "violet", publishing: "amber", processing: "amber",
   sent_to_drafts: "teal", manual_pending: "teal", cancelled: "gray", done: "green", running: "amber", draft: "gray",
   ok: "green", error: "rose", not_configured: "gray", requires_approval: "amber",
 };

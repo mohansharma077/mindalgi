@@ -362,65 +362,6 @@ class Comment(TenantMixin, Base):
     source: Mapped[str] = mapped_column(String(30), default="manual_import")
 
 
-# ---------------------------------------------------------------- clipping studio
-class ClipProject(TenantMixin, Base, TimestampMixin):
-    """A long source video (upload or direct link) that is analysed into short clip candidates."""
-
-    __tablename__ = "clip_projects"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String(300), default="Untitled source")
-    source_type: Mapped[str] = mapped_column(String(20), default="upload")  # upload|url
-    source_url: Mapped[str | None] = mapped_column(String(1000))
-    source_path: Mapped[str | None] = mapped_column(String(500))
-    rights_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
-    duration_s: Mapped[float | None] = mapped_column(Float)
-    width: Mapped[int | None] = mapped_column(Integer)
-    height: Mapped[int | None] = mapped_column(Integer)
-    fps: Mapped[float | None] = mapped_column(Float)
-    has_audio: Mapped[bool] = mapped_column(Boolean, default=True)
-    size_bytes: Mapped[int | None] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(30), default="ingesting", index=True)
-    # ingesting|ready|analysing|analysed|failed
-    progress: Mapped[str | None] = mapped_column(String(200))
-    error: Mapped[str | None] = mapped_column(Text)
-    settings: Mapped[dict | None] = mapped_column(JSON)  # min_len, max_len, max_clips, use_ai
-    transcript: Mapped[dict | None] = mapped_column(JSON)  # {engine, language, words:[{w,s,e,p}], sentences:[...]}
-    signals: Mapped[dict | None] = mapped_column(JSON)  # audio energy, scene cuts, motion, face track
-    analysis: Mapped[dict | None] = mapped_column(JSON)  # method, notes, keywords, timings
-    credits_charged: Mapped[float] = mapped_column(Float, default=0.0)
-    thumbnail_path: Mapped[str | None] = mapped_column(String(500))
-
-
-class Clip(TenantMixin, Base, TimestampMixin):
-    """One detected moment (or a user-made variation) and its edit settings / rendered output."""
-
-    __tablename__ = "clips"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    project_id: Mapped[int] = mapped_column(ForeignKey("clip_projects.id"), index=True)
-    variant_of: Mapped[int | None] = mapped_column(Integer, index=True)
-    variant_label: Mapped[str | None] = mapped_column(String(60))
-    rank: Mapped[int] = mapped_column(Integer, default=0)
-    start_s: Mapped[float] = mapped_column(Float)
-    end_s: Mapped[float] = mapped_column(Float)
-    score: Mapped[float] = mapped_column(Float, default=0.0)
-    score_breakdown: Mapped[dict | None] = mapped_column(JSON)
-    reasons: Mapped[list | None] = mapped_column(JSON)
-    moment_type: Mapped[str | None] = mapped_column(String(40))  # hook|story|insight|reaction|highlight|qa
-    transcript_text: Mapped[str | None] = mapped_column(Text)
-    keywords: Mapped[list | None] = mapped_column(JSON)
-    hook_text: Mapped[str | None] = mapped_column(String(300))
-    title: Mapped[str | None] = mapped_column(String(300))
-    description: Mapped[str | None] = mapped_column(Text)
-    hashtags: Mapped[list | None] = mapped_column(JSON)
-    copy_source: Mapped[str] = mapped_column(String(20), default="rules")  # rules|ai|user
-    edit: Mapped[dict | None] = mapped_column(JSON)  # caption style, reframe, silence removal, zoom cuts...
-    status: Mapped[str] = mapped_column(String(20), default="candidate", index=True)
-    # candidate|rendering|rendered|failed|discarded
-    video_id: Mapped[int | None] = mapped_column(Integer, index=True)
-    render_info: Mapped[dict | None] = mapped_column(JSON)  # cuts removed, seconds saved, reframe path stats
-    error: Mapped[str | None] = mapped_column(Text)
-
-
 class CreditEntry(Base):
     """Credit ledger, one per workspace. Positive = grant/refund, negative = usage or expiry."""
 
@@ -682,3 +623,8 @@ class WorkspaceSetting(TenantMixin, Base):
     key: Mapped[str] = mapped_column(String(100))
     value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+# Product modules keep their own tables; importing them here registers them with the shared metadata
+# and keeps `from app.models import ClipProject` working.
+from .modules.clipping.models import Clip, ClipProject  # noqa: E402,F401

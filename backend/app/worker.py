@@ -72,10 +72,10 @@ def _run_job(db, job: Job) -> dict | None:
                             level="action", link=f"/editor?video={v.id}"))
         db.commit()
         return {"video_id": v.id, "status": v.status}
-    if job.kind in ("clip_ingest", "clip_analyse", "clip_render"):
-        from .services import clipping
+    from .modules import job_handler
 
-        return clipping.run_job(db, job.kind, p, progress)
+    if handler := job_handler(job.kind):  # product modules (AI Video Clipper, ...)
+        return handler(db, job.kind, p, progress)
     if job.kind == "publish":
         pub = publishing.execute(db, db.get(Publication, p["publication_id"]))
         return {"status": pub.status}

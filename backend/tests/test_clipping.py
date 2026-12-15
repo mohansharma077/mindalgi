@@ -3,8 +3,9 @@ import numpy as np
 import pytest
 
 from app.models import Clip, ClipProject, CreditEntry, Video
-from app.services import clip_moments as cm
-from app.services import clip_render, clipping, credits
+from app.modules.clipping import moments as cm
+from app.modules.clipping import render as clip_render, service as clipping
+from app.services import credits
 
 
 def _words(text_lines: list[tuple[str, float]], wps: float = 3.0) -> list[dict]:

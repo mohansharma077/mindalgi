@@ -19,11 +19,12 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from ..models import Clip, ClipProject, Video
-from ..security import audit
-from . import clip_moments, media
-from .app_settings import get_setting
-from .render import EDIT_STYLES, W, H, _ass_escape, _ass_time, validate
+from ...models import Clip, ClipProject, Video
+from ...security import audit
+from ...services import media
+from . import moments as clip_moments
+from ...services.app_settings import get_setting
+from ...services.render import EDIT_STYLES, W, H, _ass_escape, _ass_time, validate
 
 FPS = 30
 GRADES = {"natural": "eq=saturation=1.03", "vivid": "eq=contrast=1.06:saturation=1.18,unsharp=5:5:0.35",
@@ -32,6 +33,27 @@ GRADES = {"natural": "eq=saturation=1.03", "vivid": "eq=contrast=1.06:saturation
 
 class ClipRenderError(Exception):
     pass
+
+
+ASPECTS = {"9:16": (9, 16), "1:1": (1, 1), "16:9": (16, 9)}
+LOGO_MARGIN = 0.035  # share of the frame width
+
+
+def output_size(edit: dict) -> tuple[int, int]:
+    """Output frame for the chosen format and quality (long side 1920 at 1080p, 1280 at 720p)."""
+    aw, ah = ASPECTS.get(edit.get("aspect", "9:16"), (9, 16))
+    short = 1080 if edit.get("quality", "1080p") == "1080p" else 720
+    if aw == ah:
+        return short, short
+    return (short, _even(short * ah / aw)) if ah > aw else (_even(short * aw / ah), short)
+
+
+def ass_colour(hex_rgb: str | None, default: str) -> str:
+    """#RRGGBB -> ASS &H00BBGGRR."""
+    if not hex_rgb or len(hex_rgb) != 7:
+        return default
+    r, g, b = hex_rgb[1:3], hex_rgb[3:5], hex_rgb[5:7]
+    return f"&H00{b}{g}{r}".upper()
 
 
 # ---------------------------------------------------------------- 1. cut plan
@@ -100,8 +122,10 @@ def plan_segments(project: ClipProject, clip: Clip) -> dict:
 def choose_reframe(project: ClipProject, edit: dict, a: float, b: float) -> str:
     mode = edit.get("reframe", "auto")
     W0, H0 = project.width or 1920, project.height or 1080
-    if W0 / H0 <= 9 / 16 + 0.02:
-        return "center"  # already vertical
+    ow, oh = output_size(edit)
+    if W0 / H0 <= ow / oh + 0.02:
+        # the source is already as narrow as the output (or narrower): no sideways reframing to do
+        return "fit" if W0 / H0 < ow / oh - 0.15 else "center"
     if mode != "auto":
         return mode
     vis = (project.signals or {}).get("vision") or {}
@@ -206,11 +230,20 @@ def _clean_word(w: str) -> str:
 
 
 def build_clip_ass(words: list[dict], timeline: list[dict], edit: dict, keywords: set[str], hook: str | None,
-                   total: float) -> str:
+                   total: float, W: int = W, H: int = H) -> str:
     style_name = edit.get("caption_style", "pop")
-    st = CAPTION_STYLES.get(style_name, CAPTION_STYLES["pop"])
+    st = dict(CAPTION_STYLES.get(style_name, CAPTION_STYLES["pop"]))
+    k = min(W, H) / 1080 * max(0.7, min(1.4, float(edit.get("caption_scale") or 1.0)))
+    if edit.get("caption_font"):
+        st["font"] = edit["caption_font"]
+    if edit.get("caption_highlight"):
+        st["accent"] = ass_colour(edit["caption_highlight"], st["accent"])
+    white = ass_colour(edit.get("caption_color"), "&H00FFFFFF")
     lower = edit.get("caption_position", "lower") == "lower"
-    align, margin_v = (2, 560) if lower else (5, 0)
+    align, margin_v = (2, int(H * (0.29 if H > W * 1.2 else 0.12))) if lower else (5, 0)
+    side = int(80 * W / 1080) if H > W else int(W * 0.12)
+    hook_size, hook_margin = int(62 * min(W, H) / 1080), int(H * (0.13 if H > W * 1.2 else 0.08))
+    st["size"], st["outline"] = int(st["size"] * k), max(1, int(st["outline"] * k))
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -220,8 +253,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{st['font']},{st['size']},&H00FFFFFF,&H00A8A8A8,&H00101010,{st['back']},-1,0,0,0,100,100,1,0,{st['border']},{st['outline']},{st['shadow']},{align},80,80,{margin_v},1
-Style: Hook,Arial Black,62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H50000000,-1,0,0,0,100,100,1,0,3,18,0,8,90,90,250,1
+Style: Cap,{st['font']},{st['size']},{white},&H00A8A8A8,&H00101010,{st['back']},-1,0,0,0,100,100,1,0,{st['border']},{st['outline']},{st['shadow']},{align},{side},{side},{margin_v},1
+Style: Hook,Arial Black,{hook_size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H50000000,-1,0,0,0,100,100,1,0,3,{max(6, int(18 * k))},0,8,{side},{side},{hook_margin},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -264,7 +297,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for x, d, kw in zip(g, disp, is_kw):
                 cs = max(1, int(round((x["e"] - x["s"]) * 100)))
                 colour = f"\\1c{KEYWORD_COLOUR}" if kw else ""
-                parts.append(f"{{\\kf{cs}{colour}}}{_ass_escape(d)}{{\\1c&H00FFFFFF&}}")
+                parts.append(f"{{\\kf{cs}{colour}}}{_ass_escape(d)}{{\\1c{white}&}}")
             lead = max(0, int(round((g[0]["s"] - g[0]["s"]) * 100)))
             lines.append(f"Dialogue: 0,{_ass_time(g[0]['s'])},{_ass_time(g_end)},Cap,,0,0,0,,"
                          f"{{\\k{lead}\\fad(60,60)}}" + " ".join(parts))
@@ -278,9 +311,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for j, (d, kw) in enumerate(zip(disp, is_kw)):
                 if j == i:
                     pop = "\\fscx112\\fscy112\\t(0,90,\\fscx100\\fscy100)" if j == i else ""
-                    parts.append(f"{{\\1c{st['accent']}{pop}}}{_ass_escape(d)}{{\\1c&H00FFFFFF&\\fscx100\\fscy100}}")
+                    parts.append(f"{{\\1c{st['accent']}{pop}}}{_ass_escape(d)}{{\\1c{white}&\\fscx100\\fscy100}}")
                 elif kw and edit.get("highlight_keywords", True):
-                    parts.append(f"{{\\1c{KEYWORD_COLOUR}}}{_ass_escape(d)}{{\\1c&H00FFFFFF&}}")
+                    parts.append(f"{{\\1c{KEYWORD_COLOUR}}}{_ass_escape(d)}{{\\1c{white}&}}")
                 else:
                     parts.append(_ass_escape(d))
             fade = "{\\fad(50,0)}" if i == 0 else ""
@@ -289,6 +322,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 # ---------------------------------------------------------------- render
+def _logo_path(db: Session) -> Path | None:
+    rel = (get_setting(db, "clipping_brand") or {}).get("logo_path")
+    path = media.abs_path(rel) if rel else None
+    return path if path and path.exists() else None
+
+
 def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
     project = db.get(ClipProject, clip.project_id)
     src = media.abs_path(project.source_path)
@@ -300,6 +339,7 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
     a, b = plan["window"]
     reframe = choose_reframe(project, edit, a, b)
     W0, H0 = _even(project.width or 1920), _even(project.height or 1080)
+    W, H = output_size(edit)
     vis = (project.signals or {}).get("vision") or {}
     rs = get_setting(db, "render")
     work = media.media_root() / "work" / f"clip_{clip.id}_{uuid.uuid4().hex[:6]}"
@@ -308,11 +348,11 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
 
     base = max(0.0, timeline[0]["src_a"] - 1.0)
     span = timeline[-1]["src_b"] - base + 1.0
-    # crop window for 9:16
-    if W0 / H0 > 9 / 16:
-        cw, ch = _even(H0 * 9 / 16), H0
+    # crop window with the output's shape
+    if W0 / H0 > W / H:
+        cw, ch = _even(H0 * W / H), H0
     else:
-        cw, ch = W0, min(H0, _even(W0 * 16 / 9))
+        cw, ch = W0, min(H0, _even(W0 * H / W))
     path = track_path(vis, a, b) if reframe == "track" else None
     if reframe == "center" and vis:  # static crop, but centred on where people are, if anyone is
         fx = [f[0] for s in clip_moments._visual_slice(vis, a, b) for f in s["f"]]
@@ -330,9 +370,10 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
         v = f"[0:v]trim=start={sa:.3f}:end={sb:.3f},setpts=PTS-STARTPTS,fps={FPS}"
         if reframe == "fit":
             fc.append(f"{v},split[f{k}][b{k}]")
-            fc.append(f"[b{k}]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=10:2,"
+            bw, bh = _even(W / 4), _even(H / 4)
+            fc.append(f"[b{k}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=10:2,"
                       f"scale={W}:{H},eq=brightness=-0.06:saturation=0.85[bb{k}]")
-            fc.append(f"[f{k}]scale={W}:-2[fs{k}]")
+            fc.append(f"[f{k}]scale={W}:{H}:force_original_aspect_ratio=decrease,setsar=1[fs{k}]")
             fc.append(f"[bb{k}][fs{k}]overlay=(W-w)/2:(H-h)/2,setsar=1[v{k}]")
         else:
             zw, zh = _even(cw / z), _even(ch / z)
@@ -364,10 +405,24 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
 
     kw = set((clip.keywords or [])) | set(((project.analysis or {}).get("keywords") or [])[:15])
     (work / "captions.ass").write_text(
-        build_clip_ass(plan["words"], timeline, edit, kw, edit.get("hook_text") or clip.hook_text, total), encoding="utf-8")
+        build_clip_ass(plan["words"], timeline, edit, kw, edit.get("hook_text") or clip.hook_text, total, W, H),
+        encoding="utf-8")
     grade = GRADES.get(edit.get("grade", "natural"), GRADES["natural"])
-    bar = (f",drawbox=x=0:y=0:w='iw*t/{total:.3f}':h=10:color=0x00E0C6@0.9:t=fill" if edit.get("progress_bar", True) else "")
-    fc.append(f"[vc]{grade},ass=captions.ass{bar},format=yuv420p[vout]")
+    bar = (f",drawbox=x=0:y=0:w='iw*t/{total:.3f}':h={max(4, int(10 * H / 1920))}:color=0x00E0C6@0.9:t=fill"
+           if edit.get("progress_bar", True) else "")
+    logo = _logo_path(db) if edit.get("logo") else None
+    if logo:
+        lw = _even(W * max(0.06, min(0.35, float(edit.get("logo_size") or 0.16))))
+        m = int(W * LOGO_MARGIN)
+        pos = edit.get("logo_position", "top-right")
+        x = f"{m}" if "left" in pos else f"W-w-{m}"
+        y = f"{m + (max(4, int(10 * H / 1920)) if edit.get('progress_bar', True) else 0)}" if "top" in pos else f"H-h-{m}"
+        op = max(0.2, min(1.0, float(edit.get("logo_opacity") or 0.9)))
+        fc.append(f"[vc]{grade},ass=captions.ass{bar}[vg]")
+        fc.append(f"[1:v]scale={lw}:-2,format=rgba,colorchannelmixer=aa={op:.2f}[lg]")
+        fc.append(f"[vg][lg]overlay=x={x}:y={y}:format=auto,format=yuv420p[vout]")
+    else:
+        fc.append(f"[vc]{grade},ass=captions.ass{bar},format=yuv420p[vout]")
     fc.append("[ac]highpass=f=70,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
     (work / "graph.txt").write_text(";\n".join(fc), encoding="utf-8")
 
@@ -375,11 +430,12 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"clip_{clip.id}_{uuid.uuid4().hex[:6]}.mp4"
     progress(f"Encoding {total:.1f}s clip ({n} segment(s), {reframe} reframe)")
-    args = ["-ss", f"{base:.3f}", "-t", f"{span:.3f}", "-i", str(src), "-/filter_complex", "graph.txt",
+    logo_in = ["-loop", "1", "-i", str(logo)] if logo else []
+    args = ["-ss", f"{base:.3f}", "-t", f"{span:.3f}", "-i", str(src), *logo_in, "-/filter_complex", "graph.txt",
             "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
             "-preset", rs.get("preset", "medium"), "-crf", str(rs.get("crf", 21)), "-maxrate", "10M", "-bufsize", "20M",
             "-r", str(FPS), "-g", str(FPS * 2), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            "-movflags", "+faststart", str(out)]
+            "-shortest", "-movflags", "+faststart", str(out)]
     try:
         media.run_ffmpeg(args, cwd=work, timeout=3600)
     except media.MediaError as e:
@@ -388,7 +444,7 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
     thumb = out.with_suffix(".jpg")
     media.run_ffmpeg(["-ss", f"{min(1.0, total / 3):.2f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", "-update", "1",
                       str(thumb)])
-    val = validate(out)
+    val = validate(out, (W, H))
     video = Video(source="clip", clip_id=clip.id, script_id=None, idea_id=None,
                   variant=(clip.variant_label or "Original")[:20], edit_style=f"clip:{edit.get('caption_style', 'pop')}",
                   path=media.rel(out), thumbnail_path=media.rel(thumb), duration_s=val.get("duration"),
@@ -397,6 +453,7 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
                   edit_profile={"mode": "clip", "reframe": reframe, "segments": n, "jump_cuts": plan["jump_cuts"],
                                 "removed_s": plan["removed_s"], "removed_fillers": plan["removed_fillers"],
                                 "zooms": sum(1 for z in zoom_log if z > 1), "caption_style": edit.get("caption_style"),
+                                "aspect": edit.get("aspect", "9:16"), "size": [W, H], "logo": bool(logo),
                                 "source_window": plan["window"], "shots": n,
                                 "avg_shot_s": round(total / max(1, n), 2)},
                   render_log=f"clip={clip.id} window={a:.2f}-{b:.2f} out={total:.2f}s segments={n} reframe={reframe}")
@@ -406,7 +463,7 @@ def render_clip(db: Session, clip: Clip, progress=lambda m: None) -> Video:
     clip.status = "rendered" if val["ok"] else "failed"
     clip.error = None if val["ok"] else "Output failed validation"
     clip.render_info = {k: video.edit_profile[k] for k in ("reframe", "segments", "jump_cuts", "removed_s",
-                                                            "removed_fillers", "zooms")} | {"output_s": total}
+                                                            "removed_fillers", "zooms", "aspect", "size", "logo")} | {"output_s": total}
     audit(db, "clip.render", "clip", clip.id, {"video_id": video.id, "ok": val["ok"]}, actor="system")
     db.commit()
     shutil.rmtree(work, ignore_errors=True)

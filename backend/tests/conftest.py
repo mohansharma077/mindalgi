@@ -6,6 +6,10 @@ _tmp = Path(tempfile.mkdtemp(prefix="mindalgi_test_"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(_tmp / 'test.db').as_posix()}"
 os.environ["MEDIA_DIR"] = str(_tmp / "media")
 os.environ["WORKER_ENABLED"] = "false"
+# The live backend/.env says production (secure cookies, https URLs); tests talk plain http to a test client.
+os.environ["ENVIRONMENT"] = "development"
+os.environ["FRONTEND_ORIGIN"] = "http://localhost:3000"
+os.environ["PUBLIC_BACKEND_URL"] = "http://localhost:8000"
 os.environ["RATE_LIMIT_PER_MINUTE"] = "100000"
 os.environ["AUTH_RATE_LIMITS"] = "false"  # test_auth switches them on where it tests them
 os.environ["VIRALMIND_MASTER_KEY"] = "7KSI8rnQiPCmEzMl5BxDuNoYbfum8avDxZdcyPZAWzA="

@@ -21,7 +21,7 @@ const NAV = [
   { href: "/video-studio", label: "AI Video Studio", icon: Sparkles },
   { href: "/animation", label: "Animation Studio", icon: Wand2 },
   { href: "/editor", label: "Video Editor", icon: Clapperboard },
-  { href: "/clipping", label: "Clipping Studio", icon: Scissors },
+  { href: "/clipping", label: "AI Video Clipper", icon: Scissors },
   { href: "/library", label: "Content Library", icon: FolderOpen },
   { href: "/calendar", label: "Publishing Calendar", icon: CalendarClock },
   { href: "/tiktok", label: "TikTok Account", icon: Film },

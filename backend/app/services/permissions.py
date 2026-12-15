@@ -69,6 +69,8 @@ FEATURES: dict[str, dict] = {
     "ai_images": {"label": "AI image generation", "core": True},
     "editor": {"label": "Video editor & media library", "core": True},
     "clipping": {"label": "AI clipping", "core": True},
+    "clipping_live": {"label": "Live stream clipping", "core": False},
+    "clipping_brand": {"label": "Logo overlay on clips", "core": False},
     "publishing": {"label": "TikTok publishing (with approval)", "core": True},
     "analytics": {"label": "Analytics & AI strategy", "core": True},
     "community": {"label": "Comment triage & reply drafts", "core": True},
@@ -78,10 +80,10 @@ FEATURES: dict[str, dict] = {
 CORE = [k for k, v in FEATURES.items() if v["core"]]
 DEFAULT_ENTITLEMENTS: dict[str, list[str]] = {
     "free": CORE,
-    "starter": CORE + ["auto_publish"],
-    "creator_pro": CORE + ["auto_publish", "premium_models"],
-    "studio": CORE + ["auto_publish", "premium_models"],
-    "agency": CORE + ["auto_publish", "premium_models"],
+    "starter": CORE + ["auto_publish", "clipping_live", "clipping_brand"],
+    "creator_pro": CORE + ["auto_publish", "premium_models", "clipping_live", "clipping_brand"],
+    "studio": CORE + ["auto_publish", "premium_models", "clipping_live", "clipping_brand"],
+    "agency": CORE + ["auto_publish", "premium_models", "clipping_live", "clipping_brand"],
 }
 
 # Studio routes that create or change things, by feature. (method regex, path-template regex, feature)
@@ -94,6 +96,9 @@ FEATURE_ROUTES: list[tuple[str, str, str]] = [
     (r".*", r"^/api/scripts", "scripts"),
     (r".*", r"^/api/assets/generate-image$", "ai_images"),
     (r".*", r"^/api/(assets|videos)", "editor"),
+    (r".*", r"^/api/clipping/live$", "clipping_live"),
+    (r".*", r"^/api/clipping/projects/\{pid\}/live/", "clipping_live"),
+    (r"^(POST|PUT|PATCH|DELETE)$", r"^/api/clipping/brand", "clipping_brand"),
     (r".*", r"^/api/clipping/", "clipping"),
     (r".*", r"^/api/(tiktok|publications|calendar)", "publishing"),
     (r".*", r"^/api/(analytics|strategy)", "analytics"),

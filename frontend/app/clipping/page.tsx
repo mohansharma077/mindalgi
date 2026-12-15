@@ -2,7 +2,8 @@
 
 import { ArrowLeft, Clock, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { ClipCard, ClipEditor, MomentMap, registerEditorOpener, SourceIntake, SourcePlayer, tc } from "@/components/Clipping";
+import { ClipCard, ClipEditor, MomentMap, registerEditorOpener, SourceIntake, SourcePlayer, tc } from "@/modules/clipping/components";
+import { LiveHighlights, LiveStatus } from "@/modules/clipping/Live";
 import { CreditPill } from "@/components/CreditsPanel";
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Skeleton, StatusBadge, Toggle, toast } from "@/components/ui";
 import { api, fmt, paid, useData } from "@/lib/api";
@@ -20,8 +21,8 @@ export default function ClippingStudio() {
   const { data: credits, reload: reloadCredits } = useData<any>("/api/credits", 15000);
   return (
     <>
-      <PageHeader eyebrow="Long-form → shorts" title="Clipping Studio"
-        subtitle="Drop in a podcast, interview, talk or stream. The studio transcribes it, listens for energy and reactions, watches for faces and scene changes, and proposes only the moments that stand on their own — then cuts, reframes and captions them for TikTok."
+      <PageHeader eyebrow="Long-form & live → shorts" title="AI Video Clipper"
+        subtitle="Upload a podcast, interview, talk or recording, or record a live stream. The clipper transcribes it, listens for energy and reactions, watches for faces and scene changes, and ranks only the moments that stand on their own. It then cuts, reframes, captions and brands them as vertical, square or landscape clips."
         actions={<CreditPill balance={credits?.balance} allowance={credits?.monthly_allowance} plan={credits?.plan} />} />
       {pid ? <ProjectView id={pid} onCredits={reloadCredits} /> : <Home />}
     </>
@@ -52,7 +53,7 @@ function Home() {
                   <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
                     <StatusBadge status={p.status} />
                     {p.status === "analysed" && <span>{p.clip_count} clip(s) · {p.rendered_count} rendered</span>}
-                    {["ingesting", "analysing"].includes(p.status) && <span className="truncate">{p.progress}</span>}
+                    {["ingesting", "analysing", "recording"].includes(p.status) && <span className="truncate">{p.progress}</span>}
                   </div>
                 </div>
               </button>
@@ -75,7 +76,7 @@ function ProjectView({ id, onCredits }: { id: number; onCredits: () => void }) {
   const clipQ = useQueryParam("clip");
   useEffect(() => { registerEditorOpener((cid) => setEditor(cid)); return () => registerEditorOpener(null); }, []);
   useEffect(() => { if (clipQ) setEditor(Number(clipQ)); }, [clipQ]);
-  const busy = p && (["ingesting", "analysing"].includes(p.status) || (p.clips || []).some((c: any) => c.status === "rendering"));
+  const busy = p && (["ingesting", "analysing", "recording"].includes(p.status) || (p.clips || []).some((c: any) => c.status === "rendering"));
   useEffect(() => { setPoll(busy ? 2500 : 0); }, [busy]);
   const prevBusy = useMemo(() => ({ v: false }), []);
   useEffect(() => { if (prevBusy.v && !busy) onCredits(); prevBusy.v = !!busy; }, [busy, prevBusy, onCredits]);
@@ -100,15 +101,17 @@ function ProjectView({ id, onCredits }: { id: number; onCredits: () => void }) {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1.25fr_1fr]">
-        <Card title={<span className="truncate">{p.title}</span>} action={<span className="flex items-center gap-1 text-xs text-muted"><Clock className="h-3.5 w-3.5" />{p.duration_s ? tc(p.duration_s) : "—"} · {p.width}×{p.height}</span>}>
+        <Card title={<span className="truncate">{p.title}</span>} action={<span className="flex items-center gap-1 text-xs text-muted"><Clock className="h-3.5 w-3.5" />{p.duration_s ? tc(p.duration_s) : "—"}{p.width ? ` · ${p.width}×${p.height}` : ""}</span>}>
           {p.source_url_media ? <SourcePlayer src={p.source_url_media} range={range} seekTo={seek} />
-            : <div className="flex aspect-video items-center justify-center rounded-xl bg-black/40 text-xs text-muted">{p.progress || "Waiting for the file…"}</div>}
+            : <div className="flex aspect-video items-center justify-center rounded-xl bg-black/40 text-xs text-muted">{p.status === "recording" ? "The player appears when the recording finishes." : p.progress || "Waiting for the file…"}</div>}
           {p.status === "analysed" && (
             <div className="mt-4"><MomentMap project={p} selected={selected} onSelect={(cid) => { setSelected(cid); const c = p.clips.find((x: any) => x.id === cid); if (c) setRange([c.start_s, c.end_s]); }} onSeek={(t) => { setRange(null); setSeek(t); }} /></div>
           )}
         </Card>
-        <AnalysePanel p={p} onStarted={() => { reload(); onCredits(); }} />
+        {p.status === "recording" ? <LiveStatus p={p} onChanged={reload} /> : <AnalysePanel p={p} onStarted={() => { reload(); onCredits(); }} />}
       </div>
+      {p.source_type === "live" && <LiveHighlights p={p} onSeek={(t) => { setRange(null); setSeek(t); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+        onClip={(cid) => { reload(); setEditor(cid); }} />}
 
       {p.status === "analysed" && (
         <>

@@ -420,7 +420,7 @@ def render_video(db: Session, video: Video, *, animate: str = "none", music_asse
     return video
 
 
-def validate(path: Path) -> dict:
+def validate(path: Path, size_wh: tuple[int, int] = (1080, 1920)) -> dict:
     """Probe the output with ffmpeg and check it meets TikTok-friendly specs."""
     info = ""
     try:
@@ -433,7 +433,8 @@ def validate(path: Path) -> dict:
     vid = re.search(r"Video: (\w+).*?, (\d+)x(\d+).*?([\d.]+) fps", info)
     aud = re.search(r"Audio: (\w+).*?(\d+) Hz", info)
     checks["video_codec_h264"] = bool(vid and vid.group(1) == "h264")
-    checks["resolution_1080x1920"] = bool(vid and vid.group(2) == "1080" and vid.group(3) == "1920")
+    w, h = size_wh
+    checks[f"resolution_{w}x{h}"] = bool(vid and vid.group(2) == str(w) and vid.group(3) == str(h))
     checks["audio_aac"] = bool(aud and aud.group(1) == "aac")
     checks["duration_3_to_600s"] = bool(duration and 3 <= duration <= 600)
     size = path.stat().st_size

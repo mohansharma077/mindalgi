@@ -1,6 +1,7 @@
 """Clipping Studio API: sources, analysis, clip candidates, edits, variations, renders, credits."""
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 
@@ -8,13 +9,14 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import tenancy, worker
-from ..db import get_db
-from ..models import Clip, ClipProject, Job, Video
-from ..security import audit
-from ..services import billing, clip_render, clipping, costs, credits, llm, media, permissions
-from ..services.app_settings import get_setting
-from .common import media_url, to_dict
+from ... import tenancy, worker
+from ...db import get_db
+from ...models import Clip, ClipProject, Job, Video
+from ...security import audit
+from ...services import billing, costs, credits, llm, media, permissions
+from . import live, render as clip_render, service as clipping, sources
+from ...services.app_settings import get_setting
+from ...routers.common import media_url, to_dict
 
 router = APIRouter(prefix="/api")
 
@@ -246,8 +248,13 @@ def analyse(pid: int, body: AnalyseIn, db: Session = Depends(get_db)):
 EDIT_KEYS = {
     "reframe": {"auto", "track", "center", "fit"}, "caption_style": {"pop", "clean", "karaoke", "none"},
     "caption_position": {"lower", "middle"}, "grade": {"natural", "vivid", "cinematic"},
+    "aspect": {"9:16", "1:1", "16:9"}, "quality": {"720p", "1080p"},
+    "logo_position": {"top-left", "top-right", "bottom-left", "bottom-right"},
+    "caption_font": {"", "Arial Black", "Bahnschrift", "Segoe UI Black", "Impact", "Verdana", "Georgia", "Consolas"},
 }
-EDIT_BOOLS = {"highlight_keywords", "remove_silence", "remove_fillers", "zoom_cuts", "hook_overlay", "progress_bar"}
+EDIT_BOOLS = {"highlight_keywords", "remove_silence", "remove_fillers", "zoom_cuts", "hook_overlay", "progress_bar", "logo"}
+EDIT_RANGES = {"caption_scale": (0.7, 1.4), "logo_size": (0.06, 0.35), "logo_opacity": (0.2, 1.0)}
+HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 class ClipPatch(BaseModel):
@@ -298,6 +305,17 @@ def patch_clip(cid: int, body: ClipPatch, db: Session = Depends(get_db)):
                 e[k] = max(-15.0, min(15.0, float(v)))
             elif k == "hook_text":
                 e[k] = str(v)[:120]
+            elif k in EDIT_RANGES:
+                lo, hi = EDIT_RANGES[k]
+                e[k] = round(max(lo, min(hi, float(v))), 3)
+            elif k in ("caption_color", "caption_highlight"):
+                if not HEX.match(str(v)):
+                    raise HTTPException(400, f"{k} must be a colour like #FFCC00")
+                e[k] = str(v).upper()
+        if e.get("logo") and not (c.edit or {}).get("logo"):
+            permissions.require_feature(db, tenancy.current(db), "clipping_brand")
+        if e.get("logo") and not brand_logo(db):
+            raise HTTPException(400, "Upload your logo first (Brand logo, above the editor)")
         c.edit = e
     if body.status:
         c.status = body.status
@@ -340,6 +358,8 @@ def render(cid: int, db: Session = Depends(get_db)):
     except clip_render.ClipRenderError as e:
         raise HTTPException(400, str(e)) from e
     amount = credits.render_cost(db, plan["output_s"])
+    if (c.edit or {}).get("logo"):
+        permissions.require_feature(db, tenancy.current(db), "clipping_brand")
     permissions.require_quota(db, tenancy.current(db), "renders_per_month", 1)
     permissions.require_quota(db, tenancy.current(db), "storage_mb", 1)
     _credit_guard(lambda: credits.charge(db, amount, "clip_render", f"Render clip “{(c.title or '')[:50]}” "
@@ -352,12 +372,21 @@ def render(cid: int, db: Session = Depends(get_db)):
 
 @router.get("/clipping/clips/{cid}/words")
 def clip_words(cid: int, pad: float = 8.0, db: Session = Depends(get_db)):
-    """Words around the clip (for fine trimming in the editor)."""
+    """The timeline around the clip: words and the audio energy curve (for the editor's trim handles)."""
     c = db.get(Clip, cid) or _404()
     p = db.get(ClipProject, c.project_id)
+    pad = max(2.0, min(pad, 60.0))
     words = (p.transcript or {}).get("words") or []
-    a, b = c.start_s - pad, c.end_s + pad
-    return {"start_s": c.start_s, "end_s": c.end_s,
+    a, b = max(0.0, c.start_s - pad), min(p.duration_s or (c.end_s + pad), c.end_s + pad)
+    en = (p.signals or {}).get("energy") or {}
+    hop, z = float(en.get("hop") or 0.1), en.get("z") or []
+    i0, i1 = int(a / hop), int(b / hop) + 1
+    sl = z[i0:i1]
+    step = max(1, len(sl) // 400)
+    curve = [round(sum(sl[i:i + step]) / len(sl[i:i + step]), 2) for i in range(0, len(sl), step)]
+    return {"start_s": c.start_s, "end_s": c.end_s, "window": [round(a, 2), round(b, 2)],
+            "energy": curve, "energy_step_s": round(hop * step, 3),
+            "scene_cuts": [t for t in ((p.signals or {}).get("vision") or {}).get("scene_cuts", []) if a <= t <= b],
             "words": [{"w": w["w"], "s": w["s"], "e": w["e"]} for w in words if a <= w["s"] <= b]}
 
 
@@ -370,3 +399,156 @@ def delete_clip(cid: int, db: Session = Depends(get_db)):
     db.commit()
     return {"ok": True}
 
+
+
+# ---------------------------------------------------------------- sources & live streams
+@router.get("/clipping/sources")
+def list_sources(db: Session = Depends(get_db)):
+    """Every import source, whether it works here, and the official way to export where it doesn't."""
+    return sources.catalogue(db)
+
+
+class LiveIn(BaseModel):
+    url: str = Field(min_length=8, max_length=1000)
+    title: str = Field(default="", max_length=300)
+    rights_confirmed: bool = False
+
+
+@router.post("/clipping/live")
+def start_live(body: LiveIn, db: Session = Depends(get_db)):
+    if not body.rights_confirmed:
+        raise HTTPException(400, "Confirm that you own this stream or are authorised to record and clip it.")
+    try:
+        sources.require(db, "hls")
+        url = sources.check_public_url(body.url)
+        if not sources.is_hls(url):
+            raise sources.SourceError("Live recording needs an HLS stream link ending in .m3u8")
+        h = live.Hls()
+        try:
+            murl, text = h.media_playlist(url)
+        finally:
+            h.close()
+        if live.parse_media(text, murl)["ended"]:
+            raise sources.SourceError("This stream has already ended. Add it as a link to import the recording.")
+    except sources.SourceError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:  # noqa: BLE001 - network errors reaching the stream
+        raise HTTPException(400, f"Could not open the stream: {str(e)[:200]}") from e
+    ws = tenancy.current(db)
+    permissions.require_quota(db, ws, "clip_projects_per_month", 1)
+    permissions.require_quota(db, ws, "storage_mb", 50)
+    need = credits.analysis_cost(db, 60)
+    if credits.balance(db) < need:
+        raise HTTPException(402, {"insufficient_credits": True, "needed": need, "balance": credits.balance(db),
+                                  "message": f"Live clipping uses {need:g} credits per minute recorded. Top up first."})
+    p = ClipProject(title=(body.title or "Live stream")[:300], source_type="live", source_url=url,
+                    rights_confirmed=True, status="recording", progress="Connecting to the stream")
+    db.add(p)
+    db.commit()
+    try:
+        live.start(db, p)
+    except live.LiveError as e:
+        db.delete(p)
+        db.commit()
+        raise HTTPException(409, str(e)) from e
+    audit(db, "clip_project.live_start", "clip_project", p.id, {"host": url.split("/")[2]})
+    db.commit()
+    return _project_out(db, p)
+
+
+@router.post("/clipping/projects/{pid}/live/stop")
+def stop_live(pid: int, db: Session = Depends(get_db)):
+    p = db.get(ClipProject, pid) or _404()
+    if p.status != "recording":
+        raise HTTPException(409, "This source isn't recording")
+    if not live.request_stop(pid):
+        # the recorder thread is gone (e.g. after a restart): finish what was recorded
+        import threading
+
+        threading.Thread(target=live._finish_only, args=(pid, tenancy.current(db), "Stopped by you"), daemon=True).start()
+    p.progress = "Stopping · finishing the recording"
+    db.commit()
+    return _project_out(db, p)
+
+
+@router.post("/clipping/projects/{pid}/markers/{idx}/clip")
+def clip_from_marker(pid: int, idx: int, db: Session = Depends(get_db)):
+    """Turn a live highlight marker into an editable clip (free: the transcript was made while recording)."""
+    p = db.get(ClipProject, pid) or _404()
+    markers = (p.live or {}).get("markers") or []
+    if not (0 <= idx < len(markers)):
+        _404("Highlight not found")
+    if p.status not in ("ready", "analysed") or not p.source_path:
+        raise HTTPException(409, "Clips can be made once the recording has finished")
+    m = markers[idx]
+    words = (p.transcript or {}).get("words") or []
+    a = clipping._snap(words, float(m["t"]), "start")
+    b = clipping._snap(words, float(m["end"]), "end")
+    b = min(b, p.duration_s or b)
+    if b - a < 5:
+        a, b = max(0.0, a - 5), min(p.duration_s or b + 5, b + 5)
+    text = " ".join(w["w"] for w in words if w["s"] >= a - 0.05 and w["e"] <= b + 0.05)
+    hook = clipping.clip_moments._hook_text(text) if text else (m.get("title") or "Live highlight")
+    c = Clip(project_id=p.id, rank=0, start_s=round(a, 3), end_s=round(b, 3), score=float(m.get("score") or 0),
+             reasons=m.get("reasons") or [], moment_type=m.get("type") or "Highlight", transcript_text=text,
+             keywords=[], hook_text=hook[:300], title=(m.get("title") or hook)[:300], description=text[:300],
+             hashtags=[], copy_source="rules", edit=dict(clipping.DEFAULT_EDIT), variant_label="From live highlight")
+    db.add(c)
+    db.commit()
+    return _clip_out(db, c)
+
+
+# ---------------------------------------------------------------- brand logo (workspace)
+LOGO_EXT = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def brand_logo(db: Session) -> str | None:
+    rel = (get_setting(db, "clipping_brand") or {}).get("logo_path")
+    return rel if rel and media.abs_path(rel).exists() else None
+
+
+@router.get("/clipping/brand")
+def get_brand(db: Session = Depends(get_db)):
+    rel = brand_logo(db)
+    return {"logo_url": media_url(rel) if rel else None}
+
+
+@router.post("/clipping/brand/logo")
+async def upload_logo(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    import cv2
+    import numpy as np
+
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in LOGO_EXT:
+        raise HTTPException(400, "Upload a PNG, JPG or WebP logo (PNG with transparency works best)")
+    data = await file.read(2 * 1024 * 1024 + 1)
+    if len(data) > 2 * 1024 * 1024:
+        raise HTTPException(413, "The logo must be 2 MB or smaller")
+    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+    if img is None or img.shape[0] < 16 or img.shape[1] < 16:
+        raise HTTPException(400, "That file isn't a readable image")
+    d = media.media_root() / "brand"
+    d.mkdir(parents=True, exist_ok=True)
+    out = d / f"logo_{uuid.uuid4().hex[:10]}.png"
+    cv2.imwrite(str(out), img)  # re-encoded: only pixels are kept
+    from ...services.app_settings import update_setting
+
+    old = brand_logo(db)
+    update_setting(db, "clipping_brand", {"logo_path": media.rel(out)})
+    if old and old != media.rel(out):
+        media.abs_path(old).unlink(missing_ok=True)
+    audit(db, "clipping.brand_logo", "setting", None, {"w": int(img.shape[1]), "h": int(img.shape[0])})
+    db.commit()
+    return {"logo_url": media_url(media.rel(out))}
+
+
+@router.delete("/clipping/brand/logo")
+def delete_logo(db: Session = Depends(get_db)):
+    from ...services.app_settings import update_setting
+
+    old = brand_logo(db)
+    update_setting(db, "clipping_brand", {"logo_path": None})
+    if old:
+        media.abs_path(old).unlink(missing_ok=True)
+    db.commit()
+    return {"logo_url": None}

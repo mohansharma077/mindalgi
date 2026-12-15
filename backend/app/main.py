@@ -20,7 +20,8 @@ from . import worker  # noqa: E402
 from .db import init_db  # noqa: E402
 from . import tenancy  # noqa: E402,F401  (workspace isolation hooks)
 from .deps import studio_access  # noqa: E402
-from .routers import admin, auth, billing, clipping, content, core, distribution  # noqa: E402
+from .modules import all_modules  # noqa: E402
+from .routers import admin, auth, billing, content, core, distribution  # noqa: E402
 from .security import redact, require_access  # noqa: E402
 
 
@@ -73,7 +74,13 @@ async def lifespan(_: FastAPI):
     init_db()
     if settings.worker_enabled:
         worker.start()
+        for m in all_modules():
+            if m.on_start:
+                m.on_start()
     yield
+    for m in all_modules():
+        if m.on_stop:
+            m.on_stop()
     worker.stop()
 
 
@@ -163,5 +170,12 @@ async def _unexpected(request: Request, e: Exception):
 for r in (auth.router, billing.public, billing.router, admin.router):
     app.include_router(r, dependencies=[Depends(require_access)] if r is not billing.public else [])
 # The studio: signed-in members only, scoped to their active workspace.
-for r in (core.router, content.router, distribution.router, clipping.router):
+for r in (core.router, content.router, distribution.router):
     app.include_router(r, dependencies=[Depends(require_access), Depends(studio_access)])
+# Product modules: their studio routes get the same sign-in and workspace checks; their admin routes check
+# platform admin themselves.
+for m in all_modules():
+    for r in m.studio_routers:
+        app.include_router(r, dependencies=[Depends(require_access), Depends(studio_access)])
+    for r in m.admin_routers:
+        app.include_router(r, dependencies=[Depends(require_access)])

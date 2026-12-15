@@ -7,6 +7,7 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Sk
 import { api, fmt, gbp, useData } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { useQueryParam } from "@/lib/useQuery";
+import AdminClipping from "@/modules/clipping/AdminClipping";
 
 export default function AdminPage() {
   const { me } = useMe();
@@ -19,7 +20,7 @@ export default function AdminPage() {
       <PageHeader eyebrow="Platform" title="Admin" subtitle="Plans, pricing, credit allowances, customers, payments and provider costs." />
       <div className="mb-4"><Tabs value={tab} onChange={setTab} tabs={[
         { id: "overview", label: "Overview" }, { id: "plans", label: "Plans & pricing" }, { id: "users", label: "Customers" }, { id: "integrations", label: "Integrations" },
-        { id: "payments", label: "Payments" }, { id: "usage", label: "Usage costs" }, { id: "events", label: "Stripe events" },
+        { id: "clipping", label: "AI Clipper" }, { id: "payments", label: "Payments" }, { id: "usage", label: "Usage costs" }, { id: "events", label: "Stripe events" },
         { id: "activity", label: "Activity log" },
       ]} /></div>
       {tab === "overview" && <Overview />}
@@ -30,6 +31,7 @@ export default function AdminPage() {
       {tab === "events" && <EventsAdmin />}
       {tab === "activity" && <ActivityAdmin />}
       {tab === "integrations" && <IntegrationsAdmin />}
+      {tab === "clipping" && <AdminClipping />}
     </>
   );
 }

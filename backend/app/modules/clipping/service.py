@@ -1,14 +1,10 @@
-"""Clipping Studio orchestration: ingest -> analyse (credits) -> clip candidates -> variations / edits.
+"""AI Video Clipper orchestration: ingest -> analyse (credits) -> clip candidates -> variations / edits.
 
-Sources are your own uploads or *direct* media links (a URL that returns a video file). Page URLs from
-platforms such as YouTube, TikTok or Instagram are refused: their terms forbid downloading, so export
-the original file from the platform (e.g. YouTube Studio -> Download) and upload it instead.
+Where videos can come from (and why platform links are refused) is defined in sources.py.
 """
 from __future__ import annotations
 
-import ipaddress
 import json
-import socket
 import uuid
 from pathlib import Path
 from urllib.parse import urlparse
@@ -16,23 +12,23 @@ from urllib.parse import urlparse
 import httpx
 from sqlalchemy.orm import Session
 
-from ..models import Clip, ClipProject, utcnow
-from ..security import audit
-from . import clip_moments, clip_signals, costs, credits, llm, media
-from .app_settings import get_setting
-
-VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
-BLOCKED_HOSTS = {
-    "youtube.com": "YouTube", "youtu.be": "YouTube", "tiktok.com": "TikTok", "instagram.com": "Instagram",
-    "facebook.com": "Facebook", "fb.watch": "Facebook", "twitter.com": "X/Twitter", "x.com": "X/Twitter",
-    "twitch.tv": "Twitch", "vimeo.com": "Vimeo", "dailymotion.com": "Dailymotion", "kick.com": "Kick",
-    "rumble.com": "Rumble", "reddit.com": "Reddit", "snapchat.com": "Snapchat", "linkedin.com": "LinkedIn",
-}
+from ...models import Clip, ClipProject, utcnow
+from ...security import audit
+from ...services import costs, credits, llm, media
+from . import moments as clip_moments, signals as clip_signals, sources
+from ...services.app_settings import get_setting
+from .sources import VIDEO_EXT
+from .sources import SourceError as ClipError  # one error type for every "can't use this source" message
 
 DEFAULT_EDIT = {
+    "aspect": "9:16",           # 9:16|1:1|16:9
     "reframe": "auto",          # auto|track|center|fit
     "caption_style": "pop",     # pop|clean|karaoke|none
     "caption_position": "lower",  # lower|middle
+    "caption_color": "#FFFFFF",
+    "caption_highlight": "#00E0C6",
+    "caption_scale": 1.0,       # 0.7 .. 1.4
+    "caption_font": "",         # empty = the style's font
     "highlight_keywords": True,
     "remove_silence": True,
     "max_pause": 0.45,          # seconds of pause kept between phrases
@@ -41,13 +37,14 @@ DEFAULT_EDIT = {
     "hook_overlay": True,
     "progress_bar": True,
     "grade": "natural",         # natural|vivid|cinematic
+    "logo": False,              # workspace logo overlay (Settings → Brand logo)
+    "logo_position": "top-right",  # top-left|top-right|bottom-left|bottom-right
+    "logo_size": 0.16,          # share of the frame width
+    "logo_opacity": 0.9,
+    "quality": "1080p",         # 720p|1080p
     "trim_start": 0.0,
     "trim_end": 0.0,
 }
-
-
-class ClipError(Exception):
-    pass
 
 
 def sources_dir() -> Path:
@@ -58,29 +55,15 @@ def sources_dir() -> Path:
 
 # ---------------------------------------------------------------- ingest
 def check_url(url: str) -> str:
-    u = urlparse(url.strip())
-    if u.scheme not in ("http", "https") or not u.hostname:
-        raise ClipError("Use an http(s) link that points directly to a video file")
-    host = u.hostname.lower()
-    for blocked, name in BLOCKED_HOSTS.items():
-        if host == blocked or host.endswith("." + blocked):
-            raise ClipError(f"{name} links can't be downloaded here: {name}'s terms don't allow it. Export your own "
-                            f"original video from {name} (for YouTube: YouTube Studio → Content → ⋮ → Download) and "
-                            "upload the file, or use a direct file link you control.")
-    try:
-        addrs = {ai[4][0] for ai in socket.getaddrinfo(host, None)}
-    except socket.gaierror as e:
-        raise ClipError(f"Could not resolve {host}") from e
-    for a in addrs:
-        ip = ipaddress.ip_address(a.split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise ClipError("Links to private or local network addresses are not allowed")
-    return url.strip()
+    return sources.check_public_url(url)
 
 
 def download(db: Session, project: ClipProject, progress=lambda m: None) -> Path:
     url = check_url(project.source_url or "")
     cap = int(get_setting(db, "clipping")["max_upload_mb"]) * 1024 * 1024
+    if sources.is_hls(url):
+        return _download_hls(db, url, cap, progress)
+    sources.require(db, "direct_url")
     tmp = sources_dir() / f"{uuid.uuid4().hex}.part"
     with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30, read=120),
                       headers={"User-Agent": "Mindalgi-ClippingStudio/1.0"}) as r:
@@ -114,6 +97,14 @@ def download(db: Session, project: ClipProject, progress=lambda m: None) -> Path
     return final
 
 
+def _download_hls(db: Session, url: str, cap: int, progress) -> Path:
+    """A finished (recorded) HLS stream. Live streams are recorded by live.py instead."""
+    from . import live
+
+    sources.require(db, "hls")
+    return live.download_recorded(url, sources_dir() / f"{uuid.uuid4().hex}.mp4", cap, progress)
+
+
 def finish_ingest(db: Session, project: ClipProject, path: Path) -> ClipProject:
     """Probe the file, make a thumbnail, compute the analysis credit estimate."""
     project.source_path = media.rel(path)
@@ -125,8 +116,8 @@ def finish_ingest(db: Session, project: ClipProject, path: Path) -> ClipProject:
     if not info["duration_s"] or info["duration_s"] < 10:
         raise ClipError("Video is shorter than 10 seconds; nothing to clip")
     max_min = float(get_setting(db, "clipping")["max_source_minutes"])
-    from . import billing
-    from .. import tenancy
+    from ...services import billing
+    from ... import tenancy
 
     plan = billing.plan_for(db, tenancy.current(db))
     if tenancy.current(db) is not None and plan.max_clip_source_minutes < max_min:
@@ -376,8 +367,8 @@ def make_variations(db: Session, clip: Clip) -> list[Clip]:
 # ---------------------------------------------------------------- worker jobs
 def run_job(db: Session, kind: str, p: dict, progress) -> dict:
     """Clip jobs never auto-retry (a retry would repeat long work); failures refund their credits."""
-    from ..models import Notification
-    from . import clip_render
+    from ...models import Notification
+    from . import render as clip_render
 
     project = db.get(ClipProject, p["project_id"])
     clip = db.get(Clip, p["clip_id"]) if p.get("clip_id") else None
