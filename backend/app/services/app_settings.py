@@ -61,6 +61,7 @@ DEFAULTS: dict[str, Any] = {
         "min_render_charge": 1.0,
         "local_compute_usd_per_minute": 0.002,  # our server cost estimate for one minute of local processing
         "portal_configuration_id": None,
+        "stripe_ids_mode": None,           # "test" or "live": which Stripe account mode the saved ids belong to
         "public_signup": True,
     },
     "platform_budget": {"daily_limit_usd": 50.0, "monthly_limit_usd": 800.0, "allow_paid_calls": True},

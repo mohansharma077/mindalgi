@@ -48,9 +48,21 @@ def init_db() -> None:
 
     Base.metadata.create_all(engine)
     _add_missing_columns()
+    _backfill_payment_mode()
     from .services import plans
 
     plans.seed_defaults()
+
+
+def _backfill_payment_mode() -> None:
+    """Older payments don't record their Stripe mode; their ids and invoice links do (cs_test_…, …/test_…)."""
+    from sqlalchemy import text
+
+    with engine.begin() as con:
+        con.execute(text("UPDATE payments SET livemode = 0 WHERE livemode IS NULL AND (stripe_id LIKE 'cs#_test#_%' "
+                         "ESCAPE '#' OR instr(coalesce(invoice_url, ''), '/test_') > 0)"))
+        con.execute(text("UPDATE payments SET livemode = 1 WHERE livemode IS NULL AND (stripe_id LIKE 'cs#_live#_%' "
+                         "ESCAPE '#' OR instr(coalesce(invoice_url, ''), '/live_') > 0)"))
 
 
 # Lightweight additive migrations (new nullable/defaulted columns on existing databases).
@@ -65,6 +77,7 @@ _NEW_COLUMNS = {
     "users": {"role": "VARCHAR(20) DEFAULT 'USER'", "deleted_at": "DATETIME", "email_verified_at": "DATETIME"},
     "plans": {"entitlements": "JSON", "limits": "JSON"},
     "clip_projects": {"live": "JSON"},
+    "payments": {"livemode": "BOOLEAN"},
     "publications": {"disable_duet": "BOOLEAN DEFAULT 1", "disable_stitch": "BOOLEAN DEFAULT 1",
                      "brand_organic": "BOOLEAN DEFAULT 0", "brand_content": "BOOLEAN DEFAULT 0"},
 }

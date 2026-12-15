@@ -46,7 +46,8 @@ function Overview() {
     setSyncing(true);
     try {
       const r = await api<any>("/api/admin/stripe/sync", { method: "POST" });
-      toast.ok(`Stripe catalogue synced (${r.prices_created} new price${r.prices_created === 1 ? "" : "s"})`);
+      const n = (r.prices_created || []).length;
+      toast.ok(`Stripe catalogue synced (${n} new price${n === 1 ? "" : "s"})`);
       reload();
     } catch (e: any) { toast.error(e.message); } finally { setSyncing(false); }
   };
@@ -416,7 +417,7 @@ function PaymentsAdmin() {
             {data.map((p) => (
               <tr key={p.id} className="border-t border-line">
                 <td className="py-2 pr-3 text-muted">{fmt.date(p.at)}</td><td className="pr-3 text-soft">{p.workspace}</td>
-                <td className="pr-3 text-soft">{p.description}</td>
+                <td className="pr-3 text-soft">{p.description}{p.test && <> <Badge tone="gray">Test</Badge></>}</td>
                 <td className="pr-3"><Badge tone={p.status === "paid" ? "green" : p.status.includes("refund") ? "amber" : "rose"}>{p.status}</Badge></td>
                 <td className="pr-3 text-cream">{gbp(p.amount_pence, 2)}</td><td className="pr-3 text-amber">{p.refunded_pence ? gbp(p.refunded_pence, 2) : ""}</td>
                 <td className="font-mono text-[10px] text-muted">{p.invoice_url ? <a className="text-teal hover:underline" href={p.invoice_url} target="_blank" rel="noreferrer">{p.stripe_id}</a> : p.stripe_id}</td>

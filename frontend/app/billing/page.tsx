@@ -119,7 +119,7 @@ export default function BillingPage() {
           action={<Link href="/pricing" className="text-xs text-teal hover:underline">Compare plans</Link>}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2 text-sm">
-              <Row k="Plan" v={<>{plan.name}{st.subscribed_plan !== plan.code && <span className="ml-1 text-xs text-rose">(payment overdue — limited to {plan.name})</span>}</>} />
+              <Row k="Plan" v={<>{plan.name}{st.subscribed_plan !== plan.code && ["past_due", "unpaid", "incomplete"].includes(st.status) && <span className="ml-1 text-xs text-rose">(payment overdue — limited to {plan.name})</span>}</>} />
               <Row k="Billing" v={paid ? (st.interval === "year" ? "Annual" : "Monthly") : "—"} />
               <Row k={st.cancel_at_period_end ? "Ends on" : "Next renewal"} v={paid ? day(st.current_period_end) : "—"} />
               <Row k="Credit cycle" v={`${day(st.credit_cycle_start)} → ${day(st.credit_cycle_end)}`} />

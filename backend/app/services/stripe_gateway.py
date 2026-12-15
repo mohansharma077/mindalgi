@@ -118,7 +118,26 @@ def get(db: Session) -> Gateway:
     key = get_secret(db, "STRIPE_SECRET_KEY")
     if not key:
         raise StripeNotConfigured("Stripe is not configured: an admin must add STRIPE_SECRET_KEY in Settings → Credentials")
+    ensure_mode(db)
     return Gateway(key)
+
+
+def ensure_mode(db: Session) -> dict | None:
+    """Test and live mode are separate Stripe worlds: a product, price, customer or subscription id from one
+    doesn't exist in the other. Remember which mode the saved ids belong to, and when the key's mode changes
+    clear them so the next catalogue sync and checkout create fresh ones in the new mode."""
+    from . import billing
+    from .app_settings import get_setting, update_setting
+
+    now = mode(db)
+    if now is None or _override is not None:
+        return None
+    saved = get_setting(db, "billing").get("stripe_ids_mode")
+    if saved == now:
+        return None
+    cleared = billing.forget_stripe_ids(db, saved, now) if saved else None
+    update_setting(db, "billing", {"stripe_ids_mode": now})
+    return cleared
 
 
 def mode(db: Session) -> str | None:

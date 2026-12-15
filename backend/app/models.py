@@ -598,6 +598,7 @@ class Payment(Base):
     credits: Mapped[float | None] = mapped_column(Float)
     billing_reason: Mapped[str | None] = mapped_column(String(40))
     invoice_url: Mapped[str | None] = mapped_column(String(500))
+    livemode: Mapped[bool | None] = mapped_column(Boolean)  # Stripe test (False) or live (True) payment
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 

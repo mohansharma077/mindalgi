@@ -96,7 +96,8 @@ def wallet(ctx: Ctx = Depends(current_ctx), db: Session = Depends(get_db), offse
 
 @router.get("/billing/payments")
 def payments(ctx: Ctx = Depends(billing_manager), db: Session = Depends(get_db)):
-    rows = db.query(Payment).filter_by(workspace_id=ctx.ws).order_by(Payment.id.desc()).limit(100).all()
+    rows = db.query(Payment).filter(Payment.workspace_id == ctx.ws, billing.current_mode_payments(db)) \
+        .order_by(Payment.id.desc()).limit(100).all()
     return [{"id": p.id, "at": p.created_at.isoformat(), "kind": p.kind, "description": p.description,
              "amount_pence": p.amount_pence, "refunded_pence": p.refunded_pence, "currency": p.currency,
              "status": p.status, "invoice_url": p.invoice_url, "credits": p.credits} for p in rows]

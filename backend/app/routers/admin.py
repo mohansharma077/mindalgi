@@ -49,7 +49,8 @@ def overview(db: Session = Depends(get_db)):
     mrr = sum(_monthly_pence(plan_map[s.plan_code], s.interval) for s in active if s.plan_code in plan_map)
     vat = float(get_setting(db, "billing")["vat_rate"])
     revenue = db.query(func.coalesce(func.sum(Payment.amount_pence - Payment.refunded_pence), 0)).filter(
-        Payment.status.in_(["paid", "partially_refunded"]), Payment.created_at >= since).scalar() or 0
+        Payment.status.in_(["paid", "partially_refunded"]), Payment.created_at >= since,
+        billing.current_mode_payments(db)).scalar() or 0
     cost_usd = float(db.query(func.coalesce(func.sum(UsageRecord.cost_usd), 0.0)).filter(
         UsageRecord.at >= since, UsageRecord.mocked.is_(False)).scalar() or 0)
     credits_used = -float(db.query(func.coalesce(func.sum(CreditEntry.delta), 0.0)).filter(
@@ -291,7 +292,8 @@ def users(db: Session = Depends(get_db), q: str = ""):
     cost_by_ws = dict(db.query(UsageRecord.workspace_id, func.sum(UsageRecord.cost_usd)).filter(
         UsageRecord.at >= since, UsageRecord.mocked.is_(False)).group_by(UsageRecord.workspace_id).all())
     rev_by_ws = dict(db.query(Payment.workspace_id, func.sum(Payment.amount_pence - Payment.refunded_pence)).filter(
-        Payment.created_at >= since, Payment.status.in_(["paid", "partially_refunded"])).group_by(Payment.workspace_id).all())
+        Payment.created_at >= since, Payment.status.in_(["paid", "partially_refunded"]),
+        billing.current_mode_payments(db)).group_by(Payment.workspace_id).all())
     vat = float(get_setting(db, "billing")["vat_rate"])
     qry = db.query(User).filter(User.deleted_at.is_(None))
     if q:
@@ -444,6 +446,12 @@ def put_integration_credential(name: str, body: CredentialIn, db: Session = Depe
     value = body.value.strip()
     if not (1 <= len(value) <= 4000) or any(ch in value for ch in "\r\n\x00"):
         raise HTTPException(400, "Paste the value on one line (no line breaks)")
+    if name == "STRIPE_SECRET_KEY" and not re.fullmatch(r"(sk|rk)_(test|live)_[A-Za-z0-9]+", value):
+        raise HTTPException(400, "That isn't a Stripe secret key. It starts with sk_live_ or rk_live_ (sk_test_ / "
+                                 "rk_test_ for testing) and has no spaces: use the Copy button next to the key in Stripe")
+    if name == "STRIPE_WEBHOOK_SECRET" and not re.fullmatch(r"whsec_[A-Za-z0-9+/=]+", value):
+        raise HTTPException(400, "That isn't a webhook signing secret. It starts with whsec_: in Stripe open "
+                                 "Developers → Webhooks → your endpoint → Signing secret → Reveal, then copy it")
     if name == "SMTP_PORT" and not value.isdigit():
         raise HTTPException(400, "The port is a number, e.g. 587")
     if name == "SMTP_SECURITY" and value.lower() not in ("starttls", "ssl", "none"):
@@ -669,7 +677,7 @@ def payments(db: Session = Depends(get_db)):
     return [{"id": p.id, "at": p.created_at.isoformat(), "workspace": names.get(p.workspace_id), "workspace_id": p.workspace_id,
              "kind": p.kind, "description": p.description, "amount_pence": p.amount_pence,
              "refunded_pence": p.refunded_pence, "status": p.status, "stripe_id": p.stripe_id,
-             "invoice_url": p.invoice_url} for p in rows]
+             "invoice_url": p.invoice_url, "test": p.livemode is False} for p in rows]
 
 
 @router.get("/usage")

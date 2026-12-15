@@ -72,6 +72,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    _record_stripe_mode()
     if settings.worker_enabled:
         worker.start()
         for m in all_modules():
@@ -82,6 +83,20 @@ async def lifespan(_: FastAPI):
         if m.on_stop:
             m.on_stop()
     worker.stop()
+
+
+def _record_stripe_mode() -> None:
+    """Note which Stripe mode the saved ids belong to (and clear them if the key's mode changed while down)."""
+    from .db import SessionLocal
+    from .services import stripe_gateway
+
+    db = SessionLocal()
+    try:
+        stripe_gateway.ensure_mode(db)
+    except Exception:  # noqa: BLE001 - never block start-up on this
+        logging.getLogger("mindalgi.api").exception("Could not check the Stripe mode")
+    finally:
+        db.close()
 
 
 app = FastAPI(title="Mindalgi API", version="0.1.0", lifespan=lifespan)

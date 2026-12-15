@@ -21,6 +21,7 @@ Lifecycle rules
 from __future__ import annotations
 
 import calendar
+import logging
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
@@ -31,6 +32,8 @@ from ..models import (CreditLot, CreditPack, Membership, Notification, Payment, 
 from ..security import audit
 from . import credits, plans
 from . import stripe_gateway as sg
+
+log = logging.getLogger("mindalgi.billing")
 from .app_settings import get_setting
 
 LIVE = ("active", "trialing", "past_due")
@@ -343,6 +346,8 @@ def _record_payment(db: Session, ws: int, inv: dict, status: str, plan_code: str
     p.plan_code = plan_code
     p.billing_reason = inv.get("billing_reason")
     p.invoice_url = inv.get("hosted_invoice_url")
+    if "livemode" in inv:
+        p.livemode = bool(inv["livemode"])
     pays = ((inv.get("payments") or {}).get("data") or [])
     pi = ((pays[0].get("payment") or {}).get("payment_intent")) if pays else inv.get("payment_intent")
     p.payment_intent = pi if isinstance(pi, str) else p.payment_intent
@@ -381,7 +386,8 @@ def _grant_pack(db: Session, ws: int, cs: dict) -> None:
         db.add(Payment(workspace_id=ws, kind="pack", stripe_id=cs["id"], payment_intent=pi if isinstance(pi, str) else None,
                        amount_pence=int(cs.get("amount_total") or 0), currency=cs.get("currency") or "gbp",
                        status="paid", description=f"{pack.name if pack else 'Credit'} pack",
-                       pack_code=meta.get("pack_code"), credits=amount))
+                       pack_code=meta.get("pack_code"), credits=amount,
+                       livemode=bool(cs["livemode"]) if "livemode" in cs else None))
     if lot:
         notify(db, ws, "Credits added", f"{amount:,.0f} credits from your {pack.name if pack else ''} pack.")
     db.commit()
@@ -420,11 +426,61 @@ HANDLED = {
 }
 
 
+def current_mode_payments(db: Session):
+    """Filter for payments made in the Stripe mode in use now: once live, test payments are history only
+    (kept in the database and the admin list, left out of customers' billing history and revenue)."""
+    live = sg.mode(db) == "live"
+    return Payment.livemode.is_(None) | (Payment.livemode == live)
+
+
+def _reset_to_free(row: Subscription) -> None:
+    row.plan_code, row.status, row.interval = "free", "free", "month"
+    row.current_period_start = row.current_period_end = row.canceled_at = None
+    row.cancel_at_period_end = False
+    row.pending_plan_code = row.pending_interval = row.payment_failed_at = row.grace_until = None
+
+
+def forget_stripe_ids(db: Session, old: str, new: str) -> dict:
+    """The Stripe key changed between test and live mode: drop ids that only exist in the old mode.
+    Payment history is kept. A paid plan bought in the old mode is not cancelled here: an admin decides."""
+    from .app_settings import update_setting
+
+    n = {"plans": 0, "packs": 0, "customers": 0, "active_paid": []}
+    for p in db.query(Plan).all():
+        if p.stripe_product_id or p.stripe_price_month_id or p.stripe_price_year_id:
+            n["plans"] += 1
+        p.stripe_product_id = p.stripe_price_month_id = p.stripe_price_year_id = None
+        p.synced_month_pence = p.synced_year_pence = None
+    for k in db.query(CreditPack).all():
+        if k.stripe_product_id or k.stripe_price_id:
+            n["packs"] += 1
+        k.stripe_product_id = k.stripe_price_id = None
+        k.synced_pence = None
+    for row in db.query(Subscription).filter(Subscription.stripe_customer_id.isnot(None)
+                                             | Subscription.stripe_subscription_id.isnot(None)).all():
+        n["customers"] += 1
+        if row.status in ("active", "trialing", "past_due") and row.plan_code != "free":
+            n["active_paid"].append(row.workspace_id)
+        else:
+            _reset_to_free(row)  # an ended subscription from the old mode is not part of the account's history
+        row.stripe_customer_id = row.stripe_subscription_id = row.stripe_price_id = row.stripe_schedule_id = None
+    update_setting(db, "billing", {"portal_configuration_id": None})
+    audit(db, "billing.stripe_mode_changed", "stripe", None, {"from": old, "to": new, **n})
+    db.commit()
+    log.warning("Stripe key changed %s -> %s: cleared %s", old, new, n)
+    return n
+
+
 def handle_event(db: Session, event: dict) -> str:
     """Apply one verified Stripe event exactly once."""
     eid, etype = event["id"], event["type"]
     if db.get(StripeEvent, eid):
         return "duplicate"
+    if "livemode" in event and bool(event["livemode"]) != (sg.mode(db) == "live"):
+        # e.g. a leftover test-mode endpoint still sending after the switch to live keys
+        db.add(StripeEvent(id=eid, type=etype, created=ts(event.get("created")), status="ignored"))
+        db.commit()
+        return "ignored: other Stripe mode"
     if etype not in HANDLED:
         db.add(StripeEvent(id=eid, type=etype, created=ts(event.get("created")), status="ignored"))
         db.commit()
