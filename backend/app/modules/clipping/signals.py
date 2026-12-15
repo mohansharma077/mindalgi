@@ -43,7 +43,10 @@ def probe(path: Path) -> dict:
             raise ValueError("No video stream found in this file")
         dur = float(c.duration / 1_000_000) if c.duration else (float(v.duration * v.time_base) if v.duration else None)
         fps = float(v.average_rate) if v.average_rate else 30.0
-    return {"duration_s": dur, "fps": round(fps, 3), "has_audio": a is not None}
+        vcodec = v.codec_context.name
+        acodec = a.codec_context.name if a is not None else None
+    return {"duration_s": dur, "fps": round(fps, 3), "has_audio": a is not None,
+            "video_codec": vcodec, "audio_codec": acodec}
 
 
 def thumbnail(src: Path, at: float, out: Path) -> tuple[int, int]:

@@ -23,7 +23,7 @@ _last: dict[str, float] = {}
 _job_lock = threading.Lock()  # one job at a time (renders are CPU heavy)
 
 
-SYSTEM_KINDS = {"publish", "sync_analytics", "strategy_refresh"}  # not counted against plan job slots
+SYSTEM_KINDS = {"publish", "sync_analytics", "strategy_refresh", "clip_preview"}  # not counted against plan job slots
 
 
 def check_capacity(db, n: int = 1) -> int:

@@ -66,13 +66,13 @@ def download(db: Session, project: ClipProject, progress=lambda m: None) -> Path
     sources.require(db, "direct_url")
     tmp = sources_dir() / f"{uuid.uuid4().hex}.part"
     with httpx.stream("GET", url, follow_redirects=True, timeout=httpx.Timeout(30, read=120),
-                      headers={"User-Agent": "Mindalgi-ClippingStudio/1.0"}) as r:
+                      headers={"User-Agent": sources.USER_AGENT}) as r:
         if r.status_code != 200:
             raise ClipError(f"Download failed: HTTP {r.status_code}")
         check_url(str(r.url))  # the redirect target must also be public
         ctype = r.headers.get("content-type", "").split(";")[0].lower()
         ext = Path(urlparse(str(r.url)).path).suffix.lower()
-        if not (ctype.startswith("video/") or (ctype in ("application/octet-stream", "binary/octet-stream", "")
+        if not (ctype.startswith("video/") or (ctype in ("application/octet-stream", "binary/octet-stream", "application/ogg", "")
                                                 and ext in VIDEO_EXT)):
             raise ClipError(f"That link returned '{ctype or 'unknown'}', not a video file. Use a direct link to "
                             ".mp4/.mov/.webm/.mkv, or upload the file.")
@@ -103,6 +103,41 @@ def _download_hls(db: Session, url: str, cap: int, progress) -> Path:
 
     sources.require(db, "hls")
     return live.download_recorded(url, sources_dir() / f"{uuid.uuid4().hex}.mp4", cap, progress)
+
+
+# What Chrome, Edge, Firefox and Safari can all play in a <video> element.
+PLAYABLE_EXT = {".mp4", ".m4v", ".mov", ".webm"}
+PLAYABLE_VIDEO = {"h264", "vp8", "vp9", "av1"}
+PLAYABLE_AUDIO = {None, "aac", "mp3", "opus", "vorbis"}
+
+
+def needs_preview(path: Path, info: dict) -> bool:
+    return not (path.suffix.lower() in PLAYABLE_EXT and info.get("video_codec") in PLAYABLE_VIDEO
+                and info.get("audio_codec") in PLAYABLE_AUDIO)
+
+
+def make_preview(db: Session, project: ClipProject) -> None:
+    """A light H.264/AAC MP4 (max 720p) with the same timeline, only for watching in the browser."""
+    src = media.abs_path(project.source_path)
+    out = src.with_name(f"{src.stem}.preview.mp4")
+    tmp = out.with_name(out.stem + ".part.mp4")
+    try:
+        media.run_ffmpeg(["-i", str(src), "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=-2:'min(720,ih)'",
+                          "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+                          "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(tmp)], timeout=3 * 3600)
+        tmp.replace(out)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        project.preview = "failed"
+        db.commit()
+        raise
+    project.preview = media.rel(out)
+    db.commit()
+
+
+def delete_preview(project: ClipProject) -> None:
+    if project.preview and project.preview not in ("pending", "failed"):
+        media.abs_path(project.preview).unlink(missing_ok=True)
 
 
 def finish_ingest(db: Session, project: ClipProject, path: Path) -> ClipProject:
@@ -136,7 +171,12 @@ def finish_ingest(db: Session, project: ClipProject, path: Path) -> ClipProject:
     project.thumbnail_path = media.rel(thumb)
     project.status = "ready"
     project.progress = "Ready to analyse"
+    project.preview = "pending" if needs_preview(path, info) else None
     db.commit()
+    if project.preview == "pending":
+        from ... import worker
+
+        worker.enqueue(db, "clip_preview", {"project_id": project.id}, max_attempts=1)
     return project
 
 
@@ -372,6 +412,12 @@ def run_job(db: Session, kind: str, p: dict, progress) -> dict:
 
     project = db.get(ClipProject, p["project_id"])
     clip = db.get(Clip, p["clip_id"]) if p.get("clip_id") else None
+    if kind == "clip_preview":  # optional extra: a failure never touches the project's status or credits
+        if project is None or not project.source_path:
+            return {"skipped": True}
+        progress("Making a browser preview")
+        make_preview(db, project)
+        return {"project_id": project.id, "preview": project.preview}
     try:
         if kind == "clip_ingest":
             project.status, project.progress = "ingesting", "Downloading"

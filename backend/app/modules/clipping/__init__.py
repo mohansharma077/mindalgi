@@ -14,6 +14,6 @@ def manifest():
     return Module(
         key="clipping", name="AI Video Clipper",
         studio_routers=[router.router], admin_routers=[admin.router],
-        jobs={k: service.run_job for k in ("clip_ingest", "clip_analyse", "clip_render")},
+        jobs={k: service.run_job for k in ("clip_ingest", "clip_analyse", "clip_render", "clip_preview")},
         on_start=live.resume_after_restart, on_stop=live.stop_all,
     )

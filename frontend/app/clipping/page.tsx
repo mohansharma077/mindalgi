@@ -76,7 +76,7 @@ function ProjectView({ id, onCredits }: { id: number; onCredits: () => void }) {
   const clipQ = useQueryParam("clip");
   useEffect(() => { registerEditorOpener((cid) => setEditor(cid)); return () => registerEditorOpener(null); }, []);
   useEffect(() => { if (clipQ) setEditor(Number(clipQ)); }, [clipQ]);
-  const busy = p && (["ingesting", "analysing", "recording"].includes(p.status) || (p.clips || []).some((c: any) => c.status === "rendering"));
+  const busy = (p && (["ingesting", "analysing", "recording"].includes(p.status) || (p.clips || []).some((c: any) => c.status === "rendering"))) || p?.preview_state === "pending";
   useEffect(() => { setPoll(busy ? 2500 : 0); }, [busy]);
   const prevBusy = useMemo(() => ({ v: false }), []);
   useEffect(() => { if (prevBusy.v && !busy) onCredits(); prevBusy.v = !!busy; }, [busy, prevBusy, onCredits]);
@@ -102,7 +102,9 @@ function ProjectView({ id, onCredits }: { id: number; onCredits: () => void }) {
 
       <div className="grid gap-4 xl:grid-cols-[1.25fr_1fr]">
         <Card title={<span className="truncate">{p.title}</span>} action={<span className="flex items-center gap-1 text-xs text-muted"><Clock className="h-3.5 w-3.5" />{p.duration_s ? tc(p.duration_s) : "—"}{p.width ? ` · ${p.width}×${p.height}` : ""}</span>}>
-          {p.source_url_media ? <SourcePlayer src={p.source_url_media} range={range} seekTo={seek} />
+          {p.preview_state === "pending" && <div className="mb-3"><Notice>Your browser can&apos;t play this video format, so Mindalgi is making a preview copy. Until it&apos;s ready the player may show sound only. Analysis and clips use your original file either way.</Notice></div>}
+          {p.preview_state === "failed" && <div className="mb-3"><Notice tone="warn">Mindalgi couldn&apos;t make a preview of this video, so the player may show sound only. Analysis and clips still use your original file.</Notice></div>}
+          {p.source_url_media ? <SourcePlayer key={p.source_url_media} src={p.source_url_media} range={range} seekTo={seek} />
             : <div className="flex aspect-video items-center justify-center rounded-xl bg-black/40 text-xs text-muted">{p.status === "recording" ? "The player appears when the recording finishes." : p.progress || "Waiting for the file…"}</div>}
           {p.status === "analysed" && (
             <div className="mt-4"><MomentMap project={p} selected={selected} onSelect={(cid) => { setSelected(cid); const c = p.clips.find((x: any) => x.id === cid); if (c) setRange([c.start_s, c.end_s]); }} onSeek={(t) => { setRange(null); setSeek(t); }} /></div>

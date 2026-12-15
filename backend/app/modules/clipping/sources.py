@@ -18,7 +18,10 @@ from sqlalchemy.orm import Session
 
 from ...services.app_settings import get_setting
 
-VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+# Hosts such as Wikimedia refuse anonymous bots: say who is fetching and where to find out more.
+USER_AGENT = "Mindalgi-Clipper/1.0 (+https://mindalgi.studio)"
+
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".ogv"}
 
 
 class SourceError(Exception):

@@ -36,6 +36,9 @@ class ClipProject(TenantMixin, Base, TimestampMixin):
     credits_charged: Mapped[float] = mapped_column(Float, default=0.0)
     live: Mapped[dict | None] = mapped_column(JSON)  # live recording: url, segments, markers, state
     thumbnail_path: Mapped[str | None] = mapped_column(String(500))
+    # Browser-playable copy for sources browsers can't play (e.g. Ogg Theora): None = not needed,
+    # "pending" / "failed", or the media path of the MP4 preview. Analysis and renders always use the original.
+    preview: Mapped[str | None] = mapped_column(String(500))
 
 
 class Clip(TenantMixin, Base, TimestampMixin):

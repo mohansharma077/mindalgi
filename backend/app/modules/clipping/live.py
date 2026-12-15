@@ -32,7 +32,7 @@ from . import moments as clip_moments, signals as clip_signals, sources
 from .models import ClipProject
 
 log = logging.getLogger("mindalgi.clipping.live")
-UA = {"User-Agent": "Mindalgi-Clipper/1.0"}
+UA = {"User-Agent": sources.USER_AGENT}
 _stops: dict[int, threading.Event] = {}
 _threads: dict[int, threading.Thread] = {}
 _guard = threading.Lock()

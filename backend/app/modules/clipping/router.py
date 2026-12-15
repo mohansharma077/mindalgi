@@ -53,7 +53,9 @@ def _clip_out(db: Session, c: Clip) -> dict:
 
 def _project_out(db: Session, p: ClipProject, full: bool = False) -> dict:
     d = to_dict(p, exclude={"transcript", "signals"})
-    d["source_url_media"] = media_url(p.source_path)
+    ready_preview = p.preview not in (None, "pending", "failed")
+    d["source_url_media"] = media_url(p.preview if ready_preview else p.source_path)
+    d["preview_state"] = "ready" if ready_preview else p.preview  # None when the original plays as it is
     d["thumbnail_url"] = media_url(p.thumbnail_path)
     clips = db.query(Clip).filter(Clip.project_id == p.id).order_by(Clip.rank, Clip.id).all()
     d["clip_count"] = sum(1 for c in clips if c.variant_of is None and c.status != "discarded")
@@ -180,6 +182,7 @@ def delete_project(pid: int, db: Session = Depends(get_db)):
     p = db.get(ClipProject, pid) or _404()
     if p.status in ("ingesting", "analysing"):
         raise HTTPException(409, "Wait for the current job to finish")
+    clipping.delete_preview(p)
     if p.source_path:
         src = media.abs_path(p.source_path)
         src.unlink(missing_ok=True)

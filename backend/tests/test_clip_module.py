@@ -1,4 +1,5 @@
 """AI Video Clipper module: sources, HLS handling, live highlights, plan gates, admin routes, render options."""
+from pathlib import Path
 import pytest
 
 from app.modules import all_modules, job_handler
@@ -167,3 +168,86 @@ def test_logo_upload_is_served_only_to_its_workspace(client):
         free.entitlements = before
         db.commit()
         db.close()
+
+
+def test_downloads_identify_mindalgi_and_accept_ogg():
+    """Hosts like Wikimedia refuse anonymous bots (HTTP 403) and serve .ogv as application/ogg."""
+    from pathlib import Path
+    from app.modules.clipping import service
+    assert "https://mindalgi.studio" in sources.USER_AGENT
+    assert live.UA["User-Agent"] == sources.USER_AGENT
+    assert ".ogv" in sources.VIDEO_EXT
+    src = Path(service.__file__).read_text(encoding="utf-8")
+    assert '"User-Agent": sources.USER_AGENT' in src and '"application/ogg"' in src
+
+
+def _sample(path, vcodec, acodec):
+    from app.services import media
+    media.run_ffmpeg(["-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=12", "-f", "lavfi",
+                      "-i", "sine=frequency=440:duration=12", "-c:v", vcodec, "-c:a", acodec, "-shortest", str(path)])
+    return path
+
+
+def test_preview_only_for_formats_browsers_cannot_play(tmp_path):
+    from app.modules.clipping import service, signals
+    ogv = _sample(tmp_path / "talk.ogv", "libtheora", "libvorbis")
+    mp4 = _sample(tmp_path / "talk.mp4", "libx264", "aac")
+    info_ogv, info_mp4 = signals.probe(ogv), signals.probe(mp4)
+    assert info_ogv["video_codec"] == "theora" and service.needs_preview(ogv, info_ogv)
+    assert info_mp4["video_codec"] == "h264" and not service.needs_preview(mp4, info_mp4)
+    assert service.needs_preview(tmp_path / "x.mkv", info_mp4)  # MKV isn't reliably playable either
+    assert service.needs_preview(tmp_path / "x.mp4", {**info_mp4, "video_codec": "hevc"})
+
+
+def test_preview_is_playable_mp4_with_same_length(tmp_path):
+    from types import SimpleNamespace
+    from app.modules.clipping import service, signals
+    from app.services import media
+    src = _sample(tmp_path / "talk.ogv", "libtheora", "libvorbis")
+
+    class DB:
+        def commit(self):
+            pass
+
+    proj = SimpleNamespace(source_path=str(src), preview="pending")
+    orig_abs, orig_rel = media.abs_path, media.rel
+    media.abs_path, media.rel = (lambda p: Path(p)), (lambda p: str(p))
+    try:
+        service.make_preview(DB(), proj)
+    finally:
+        media.abs_path, media.rel = orig_abs, orig_rel
+    out = Path(proj.preview)
+    assert out.name == "talk.preview.mp4" and out.exists()
+    info = signals.probe(out)
+    assert info["video_codec"] == "h264" and info["audio_codec"] == "aac"
+    assert abs(info["duration_s"] - signals.probe(src)["duration_s"]) < 0.3  # same timeline as the original
+    assert not list(tmp_path.glob("*.part.mp4"))
+
+
+def test_preview_failure_leaves_project_usable(tmp_path):
+    from types import SimpleNamespace
+    from app.modules.clipping import service
+    from app.services import media
+
+    class DB:
+        def commit(self):
+            pass
+
+    bad = tmp_path / "broken.ogv"
+    bad.write_bytes(b"not a video")
+    proj = SimpleNamespace(source_path=str(bad), preview="pending", status="ready")
+    orig = media.abs_path
+    media.abs_path = lambda p: Path(p)
+    try:
+        with pytest.raises(Exception):
+            service.make_preview(DB(), proj)
+    finally:
+        media.abs_path = orig
+    assert proj.preview == "failed" and proj.status == "ready"
+    assert not list(tmp_path.glob("*.mp4"))
+
+
+def test_preview_job_never_blocked_by_plan_job_slots():
+    """It is queued from inside the import job; on a 1-slot plan counting it would fail the import itself."""
+    from app import worker
+    assert "clip_preview" in worker.SYSTEM_KINDS
