@@ -1,10 +1,12 @@
 "use client";
 
-import { ArrowUpRight, Clock, Eye, Film, Flame, Lightbulb, ShieldCheck, Sparkles, TrendingUp, Users } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Clock, Eye, Film, Flame, Lightbulb, Link2, Scissors, ShieldCheck, Sparkles, TrendingUp, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AreaSeries } from "@/components/Charts";
 import { Badge, Button, Card, Empty, Notice, PageHeader, ScoreRing, Skeleton, Stat, StatusBadge } from "@/components/ui";
 import { fmt, useData } from "@/lib/api";
+import { useMe } from "@/lib/session";
 
 const STAGES = [
   ["discovered", "Discovered"], ["approved", "Approved"], ["in_production", "In production"],
@@ -13,6 +15,10 @@ const STAGES = [
 
 export default function Overview() {
   const { data: d, loading } = useData<any>("/api/overview", 30000);
+  const { me } = useMe();
+  const isAdmin = me?.user.role === "ADMIN";
+  const [hideStart, setHideStart] = useState(true);
+  useEffect(() => setHideStart(localStorage.getItem("mindalgi.hideStartHere") === "1"), []);
   if (loading || !d) {
     return (
       <div className="grid gap-4 md:grid-cols-4">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-32" />)}</div>
@@ -31,9 +37,14 @@ export default function Overview() {
         </>}
       />
 
+      {d.videos_made === 0 && !hideStart && <StartHere tiktok={d.tiktok_connected} onHide={() => { localStorage.setItem("mindalgi.hideStartHere", "1"); setHideStart(true); }} />}
+
       {(!d.ai_configured || !d.tiktok_connected) && (
         <div className="mb-6 grid gap-3 md:grid-cols-2">
-          {!d.ai_configured && (d.ai_key_saved
+          {!d.ai_configured && !isAdmin && (
+            <Notice>AI writing is switched off for now, so video ideas come from Mindalgi&apos;s curated library and scripts start from proven templates you can edit.</Notice>
+          )}
+          {!d.ai_configured && isAdmin && (d.ai_key_saved
             ? <Notice>Offline mode: your Anthropic key is saved but AI generation is switched off, so ideas come from the curated offline bank and scripts from templates. <Link className="underline" href="/settings?tab=ai">Turn it on</Link> when your account has credits.</Notice>
             : <Notice>Claude isn’t configured yet, so ideas come from the curated offline bank and scripts from templates. <Link className="underline" href="/settings">Add your Anthropic key</Link> to unlock live, trend-driven generation.</Notice>)}
           {!d.tiktok_connected && <Notice tone="warn">TikTok isn’t connected. You can still produce videos and publish manually. <Link className="underline" href="/tiktok">Connect your account</Link> for publishing and real analytics.</Notice>}
@@ -147,5 +158,35 @@ export default function Overview() {
         </Card>
       </div>
     </>
+  );
+}
+
+
+function StartHere({ tiktok, onHide }: { tiktok: boolean; onHide: () => void }) {
+  const steps = [
+    { icon: Scissors, title: "Turn a long video into clips", body: "Upload a video you own, or paste a link to one. Mindalgi finds the best moments and cuts vertical clips with captions.", href: "/clipping", cta: "Open AI Video Clipper" },
+    { icon: Lightbulb, title: "Pick an idea and write a script", body: "Browse scored ideas for your niche, then turn one into a short-form script you can edit line by line.", href: "/ideas", cta: "See ideas" },
+    { icon: Link2, title: "Connect TikTok", body: "Sign in on TikTok's own page to send drafts, post after you approve, and see real analytics.", href: "/tiktok", cta: tiktok ? "Connected" : "Connect TikTok", done: tiktok },
+  ];
+  return (
+    <Card className="mb-6" title="Start here" action={<button onClick={onHide} className="flex items-center gap-1 text-[11px] text-muted hover:text-soft"><X className="h-3 w-3" />Hide</button>}>
+      <p className="-mt-1 mb-4 text-xs text-muted">Three ways to get your first video out. Nothing posts until you approve it.</p>
+      <div className="grid gap-3 md:grid-cols-3">
+        {steps.map((s, i) => (
+          <div key={s.title} className="flex flex-col rounded-2xl border border-line bg-black/20 p-4">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/[0.06] text-[11px] font-semibold text-soft">{i + 1}</span>
+              <s.icon className="h-4 w-4 text-teal" />
+            </div>
+            <div className="mt-3 text-sm font-semibold text-cream">{s.title}</div>
+            <p className="mt-1 flex-1 text-xs leading-relaxed text-muted">{s.body}</p>
+            <div className="mt-3">
+              {s.done ? <span className="flex items-center gap-1.5 text-xs text-teal"><CheckCircle2 className="h-3.5 w-3.5" />Connected</span>
+                : <Link href={s.href}><Button size="sm" variant={i === 0 ? "primary" : "subtle"}>{s.cta}</Button></Link>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }

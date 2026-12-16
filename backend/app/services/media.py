@@ -89,6 +89,19 @@ def resolve_provider(db: Session, kind: str) -> str:
     return "local"
 
 
+def availability(db: Session) -> dict:
+    """Which paid AI features actually work right now, for public pages. Booleans only, never key values."""
+    from . import llm
+
+    def has(reg: dict) -> set[str]:
+        return {n for n, entry in reg.items() if get_secret(db, entry[0])}
+    image, video, voice = has(img_p.PROVIDERS), has(vid_p.PROVIDERS), has(voice_p.PROVIDERS)
+    providers = sorted(image | video | voice | ({"claude"} if llm.available(db) else set()))
+    return {"ai_writing": llm.available(db), "ai_video": bool(video), "ai_images": bool(image),
+            "ai_voice": bool(voice), "premium_voice": "elevenlabs" in voice,
+            "premium_video": bool(video & {"runway", "fal"}), "providers": providers}
+
+
 def _premium_ok(db: Session) -> bool:
     from .. import tenancy
 

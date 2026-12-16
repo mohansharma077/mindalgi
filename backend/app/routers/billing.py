@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import Ctx, billing_manager, current_ctx
 from ..models import CreditPack, Payment, Plan, UsageRecord, utcnow
-from ..services import billing, credits, plans
+from ..services import billing, credits, media, plans
 from ..services import stripe_gateway as sg
 
 router = APIRouter(prefix="/api")
@@ -51,7 +51,8 @@ def list_plans(db: Session = Depends(get_db)):
     return {"currency": "gbp",
             "plans": [plans.plan_dict(p) for p in db.query(Plan).filter_by(active=True).order_by(Plan.sort)],
             "packs": [plans.pack_dict(k) for k in db.query(CreditPack).filter_by(active=True).order_by(CreditPack.sort)],
-            "estimates": plans.estimates(db), "rules": RULES, "stripe_mode": sg.mode(db)}
+            "estimates": plans.estimates(db), "rules": RULES, "stripe_mode": sg.mode(db),
+            "available": media.availability(db)}
 
 
 @public.post("/billing/webhook")

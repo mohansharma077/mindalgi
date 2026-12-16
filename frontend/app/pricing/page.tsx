@@ -9,8 +9,11 @@ import { api, gbp, useData } from "@/lib/api";
 import { canManage, useMe } from "@/lib/session";
 import { useQueryParam } from "@/lib/useQuery";
 
-const TOOLS = ["AI video generation", "AI clipping", "Video editor", "Animation studio", "Voiceovers", "Scriptwriting",
-  "Content ideas & trends", "TikTok publishing", "Analytics & strategy"];
+// `needs`: the availability flag from /api/billing/plans that has to be true for the tool to work today.
+const TOOLS: { name: string; needs?: string }[] = [{ name: "AI video generation", needs: "ai_video" }, { name: "AI clipping" },
+  { name: "Video editor" }, { name: "Animation studio" }, { name: "Voiceovers" }, { name: "Scriptwriting" },
+  { name: "Content ideas & trends" }, { name: "TikTok publishing" }, { name: "Analytics & strategy" }];
+const Soon = () => <span className="ml-1 rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] text-muted">coming soon</span>;
 const PRIORITY = ["Standard queue", "Faster queue", "Priority queue", "High priority", "Top priority"];
 
 export default function PricingPage() {
@@ -25,6 +28,7 @@ export default function PricingPage() {
   useEffect(() => { if (cancelled) toast.info("Checkout cancelled — you haven't been charged."); }, [cancelled]);
 
   if (!data) return <Skeleton className="h-[600px]" />;
+  const av: Record<string, boolean> = data.available || {};
   const plans: any[] = data.plans;
   const live = st && ["active", "trialing", "past_due"].includes(st.status) && st.interval;
   const current = st?.plan?.code;
@@ -109,9 +113,9 @@ export default function PricingPage() {
               </div>
               <ul className="mt-4 flex-1 space-y-2 text-xs text-soft">
                 <li className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" />Every studio tool</li>
-                <li className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" />Up to {fmtSecs(p.ai_video_seconds_month)} of AI video / month</li>
+                <li className="flex gap-2">{av.ai_video ? <><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" />Up to {fmtSecs(p.ai_video_seconds_month)} of AI video / month</> : <><Minus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" /><span>AI video generation<Soon /></span></>}</li>
                 <li className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" />Clip sources up to {p.max_clip_source_minutes >= 60 ? `${p.max_clip_source_minutes / 60} h` : `${p.max_clip_source_minutes} min`}</li>
-                <li className="flex gap-2">{p.premium_models ? <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet" /> : <Minus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />}{p.premium_models ? "Premium models (Kling, Gen-4.5, ElevenLabs, Opus)" : "Standard models"}</li>
+                <li className="flex gap-2">{p.premium_models ? <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet" /> : <Minus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />}{p.premium_models ? <span>Premium models (Kling, Gen-4.5, ElevenLabs, Opus){!(av.premium_video || av.premium_voice || av.ai_writing) && <Soon />}</span> : "Standard models"}</li>
                 <li className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" />{p.seats} seat{p.seats > 1 ? "s" : ""} · {p.tiktok_accounts} TikTok account{p.tiktok_accounts > 1 ? "s" : ""}</li>
                 <li className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal" />{PRIORITY[p.priority] || "Priority"} · {p.max_active_jobs} job{p.max_active_jobs > 1 ? "s" : ""} at once</li>
               </ul>
@@ -132,7 +136,11 @@ export default function PricingPage() {
 
       <Card className="mt-8" title="Included in every plan">
         <div className="flex flex-wrap gap-2">
-          {TOOLS.map((t) => <span key={t} className="flex items-center gap-1.5 rounded-full border border-line bg-black/20 px-3 py-1 text-xs text-soft"><Check className="h-3 w-3 text-teal" />{t}</span>)}
+          {TOOLS.map((t) => {
+            const on = !t.needs || av[t.needs];
+            return <span key={t.name} className={clsx("flex items-center gap-1.5 rounded-full border border-line bg-black/20 px-3 py-1 text-xs", on ? "text-soft" : "text-muted")}>
+              {on ? <Check className="h-3 w-3 text-teal" /> : <Minus className="h-3 w-3" />}{t.name}{!on && <Soon />}</span>;
+          })}
         </div>
       </Card>
 
@@ -144,11 +152,12 @@ export default function PricingPage() {
                 <tr key={e.action} className="border-t border-line first:border-0">
                   <td className="py-2 pr-2 text-muted">{e.group}</td>
                   <td className="py-2 text-soft">{e.action}{e.premium && <Badge tone="violet" className="ml-2">premium</Badge>}</td>
-                  <td className="py-2 text-right font-semibold text-cream">{e.credits === 0 ? "free" : e.credits.toLocaleString()}</td>
+                  <td className="py-2 text-right font-semibold text-cream">{e.available === false ? <Soon /> : e.credits === 0 ? "free" : e.credits.toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {data.estimates.some((e: any) => e.available === false) && <p className="mt-3 text-[11px] leading-relaxed text-muted">Items marked coming soon aren&apos;t switched on yet, so they can&apos;t be used or charged for. Prices shown are what they&apos;ll cost when they are.</p>}
           <p className="mt-3 text-[11px] leading-relaxed text-muted">AI calls are charged from what the provider actually bills; you see an estimate and approve larger jobs before anything runs. Failed generations are refunded automatically.</p>
         </Card>
         <div className="space-y-6">

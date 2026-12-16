@@ -137,3 +137,23 @@ def test_tiktok_review_status_is_set_by_an_admin_not_guessed(client):
         assert client.get("/api/tiktok/status").json()["review_pending"] is False
     finally:
         client.put("/api/settings/tiktok_platform", json={"value": {"app_reviewed": False}})
+
+
+def test_pricing_marks_unconfigured_ai_as_unavailable_without_exposing_keys(client):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as anon:  # the pricing page is public
+        d = anon.get("/api/billing/plans").json()
+    av = d["available"]
+    assert set(av) >= {"ai_writing", "ai_video", "ai_images", "ai_voice", "premium_voice", "premium_video", "providers"}
+    assert all(isinstance(v, bool) for k, v in av.items() if k != "providers")
+    rows = {e["action"]: e["available"] for e in d["estimates"]}
+    assert rows["Analyse 1 minute of long-form video"] is True and rows["Local Piper voice"] is True  # run on our server
+    if "runway" not in av["providers"]:
+        assert rows["5 s image-to-video, Runway Gen-4 Turbo"] is False
+    assert "sk-" not in str(d) and "KEY" not in str(av)
+
+
+def test_overview_reports_videos_made_for_the_start_here_card(client):
+    assert isinstance(client.get("/api/overview").json()["videos_made"], int)

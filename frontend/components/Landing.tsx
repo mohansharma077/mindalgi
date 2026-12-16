@@ -5,6 +5,7 @@ import {
   Sparkles, Tag, Wand2,
 } from "lucide-react";
 import Link from "next/link";
+import { useData } from "@/lib/api";
 import { Button } from "./ui";
 
 const STEPS = [
@@ -15,12 +16,12 @@ const STEPS = [
   { icon: CalendarClock, title: "Publish & learn", body: "Approve each post, publish through TikTok's official API or by hand, and learn from how it performs." },
 ];
 
-const FEATURES = [
+const FEATURES: { icon: any; title: string; body: string; needs?: string }[] = [
+  { icon: Scissors, title: "AI Video Clipper", body: "Find the strongest moments in your long videos and cut them into vertical clips with captions, jump cuts and reframing." },
   { icon: Compass, title: "Trend research", body: "Pulls public signals together into one view, and shows clearly when data is estimated or unavailable." },
   { icon: PenLine, title: "Script Studio", body: "Hooks, beats and on-screen text written for short-form attention spans, with every edit in your hands." },
-  { icon: Sparkles, title: "AI Video Studio", body: "Storyboards shot by shot, with images and video clips from the AI providers you choose, and the cost shown first." },
+  { icon: Sparkles, title: "AI Video Studio", body: "Storyboards shot by shot, with images and video clips from the AI providers you choose, and the cost shown first.", needs: "ai_video" },
   { icon: Wand2, title: "Animation Studio", body: "Motion-graphic scenes, kinetic captions and transitions rendered on your own server." },
-  { icon: Scissors, title: "Clipping Studio", body: "Find the strongest moments in your long videos and cut them into vertical clips with captions." },
   { icon: CalendarClock, title: "Publishing calendar", body: "Plan your week, send drafts to your TikTok inbox, or post directly once TikTok has approved the app." },
   { icon: BarChart3, title: "Analytics", body: "Views, likes, comments and shares from TikTok, plus the Studio numbers you add yourself. Nothing invented." },
   { icon: Brain, title: "AI Strategy", body: "Lessons drawn from your own results, and reply suggestions for comments that you choose whether to post." },
@@ -43,6 +44,8 @@ const FAQ = [
 ];
 
 export default function Landing() {
+  const { data } = useData<any>("/api/billing/plans"); // public: which AI features are switched on right now
+  const av: Record<string, boolean> = data?.available || {};
   return (
     <div className="animate-fade-in">
       {/* hero */}
@@ -89,7 +92,9 @@ export default function Landing() {
           {FEATURES.map((f) => (
             <div key={f.title} className="rounded-2xl border border-line bg-white/[0.02] p-4">
               <f.icon className="h-5 w-5 text-violet" />
-              <div className="mt-3 text-sm font-semibold text-cream">{f.title}</div>
+              <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-cream">{f.title}
+                {f.needs && data && !av[f.needs] && <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-normal text-muted">coming soon</span>}
+              </div>
               <p className="mt-1 text-xs leading-relaxed text-muted">{f.body}</p>
             </div>
           ))}

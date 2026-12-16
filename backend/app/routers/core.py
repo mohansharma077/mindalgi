@@ -44,6 +44,7 @@ def overview(db: Session = Depends(get_db)):
         "best_video": summ["best_video"], "baseline_median_views": summ["baseline_median_views"],
         "awaiting_approval": db.query(Publication).filter_by(status="awaiting_approval").count(),
         "videos_to_review": db.query(Video).filter_by(status="rendered").count(),
+        "videos_made": db.query(Video).count(),  # 0 = brand-new workspace: the Overview shows "Start here"
         "upcoming": [{**to_dict(p), "thumbnail": media_url(db.get(Video, p.video_id).thumbnail_path)} for p in upcoming],
         "top_ideas": [to_dict(i) for i in ideas], "signals": [to_dict(s) for s in signals],
         "lessons": [to_dict(l) for l in lessons], "pipeline": pipeline,

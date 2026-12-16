@@ -108,23 +108,27 @@ def estimates(db: Session) -> list[dict]:
 
     def llm(model, tin, tout):
         return c(tin / 1e6 * lp[model][0] + tout / 1e6 * lp[model][1])
+    # last field: the provider that has to be set up for the row to be usable (None = runs on our own server)
     rows = [
-        ("AI video", "5 s image-to-video, Runway Gen-4 Turbo", c(mp["runway:gen4_turbo-i2v"]["usd"] * 5), False),
-        ("AI video", "10 s text-to-video, Runway Gen-4.5", c(mp["runway:gen4.5-t2v"]["usd"] * 10), True),
-        ("AI video", "10 s video, Kling v3 Pro", c(mp["fal:kling-v3-pro-t2v"]["usd"] * 10), True),
-        ("Images", "1 keyframe, FLUX schnell (fal)", c(mp["fal:flux-schnell"]["usd"]), False),
-        ("Images", "1 keyframe, OpenAI gpt-image-1", c(mp["openai:gpt-image-1"]["usd"]), False),
-        ("Voice", "60 s voiceover (~900 chars), OpenAI TTS", c(mp["openai:tts"]["usd"] * 0.9), False),
-        ("Voice", "60 s voiceover, ElevenLabs", c(mp["elevenlabs:tts"]["usd"] * 0.9), True),
-        ("Voice", "Local Piper voice", 0, False),
-        ("Writing", "Script with Claude Sonnet (typical)", llm("claude-sonnet-5-5", 6000, 4000), False),
-        ("Writing", "Script with Claude Opus (typical)", llm("claude-opus-5-5", 6000, 4000), True),
-        ("Writing", "30 ideas research cycle with Claude Sonnet", llm("claude-sonnet-5-5", 12000, 9000), False),
-        ("Clipping", "Analyse 1 minute of long-form video", b["analysis_per_source_minute"], False),
-        ("Clipping", "Render a clip (per started minute)", b["render_per_output_minute"], False),
-        ("Editing", "Render a video (per started minute)", b["render_per_output_minute"], False),
+        ("AI video", "5 s image-to-video, Runway Gen-4 Turbo", c(mp["runway:gen4_turbo-i2v"]["usd"] * 5), False, "runway"),
+        ("AI video", "10 s text-to-video, Runway Gen-4.5", c(mp["runway:gen4.5-t2v"]["usd"] * 10), True, "runway"),
+        ("AI video", "10 s video, Kling v3 Pro", c(mp["fal:kling-v3-pro-t2v"]["usd"] * 10), True, "fal"),
+        ("Images", "1 keyframe, FLUX schnell (fal)", c(mp["fal:flux-schnell"]["usd"]), False, "fal"),
+        ("Images", "1 keyframe, OpenAI gpt-image-1", c(mp["openai:gpt-image-1"]["usd"]), False, "openai"),
+        ("Voice", "60 s voiceover (~900 chars), OpenAI TTS", c(mp["openai:tts"]["usd"] * 0.9), False, "openai"),
+        ("Voice", "60 s voiceover, ElevenLabs", c(mp["elevenlabs:tts"]["usd"] * 0.9), True, "elevenlabs"),
+        ("Voice", "Local Piper voice", 0, False, None),
+        ("Writing", "Script with Claude Sonnet (typical)", llm("claude-sonnet-5-5", 6000, 4000), False, "claude"),
+        ("Writing", "Script with Claude Opus (typical)", llm("claude-opus-5-5", 6000, 4000), True, "claude"),
+        ("Writing", "30 ideas research cycle with Claude Sonnet", llm("claude-sonnet-5-5", 12000, 9000), False, "claude"),
+        ("Clipping", "Analyse 1 minute of long-form video", b["analysis_per_source_minute"], False, None),
+        ("Clipping", "Render a clip (per started minute)", b["render_per_output_minute"], False, None),
+        ("Editing", "Render a video (per started minute)", b["render_per_output_minute"], False, None),
     ]
-    return [{"group": g, "action": a, "credits": float(cr), "premium": prem} for g, a, cr, prem in rows]
+    from .media import availability
+    live = set(availability(db)["providers"])
+    return [{"group": g, "action": a, "credits": float(cr), "premium": prem, "available": need is None or need in live}
+            for g, a, cr, prem, need in rows]
 
 
 def economics(db: Session) -> list[dict]:

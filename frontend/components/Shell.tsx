@@ -314,7 +314,7 @@ function StudioShell({ me, reload, children }: { me: Me; reload: () => void; chi
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-ink/70 px-4 backdrop-blur-xl md:px-8">
           <button className="rounded-lg p-1.5 text-muted lg:hidden" onClick={() => setMobile(true)}><Menu className="h-5 w-5" /></button>
           <div className="hidden text-xs text-muted md:block">
-            {health && !health.ai && (health.ai_key_saved
+            {health && !health.ai && me.user.role === "ADMIN" && (health.ai_key_saved
               ? <span>Offline mode — Claude is switched off. <Link href="/settings?tab=ai" className="text-teal hover:underline">Turn AI generation on</Link> once your Anthropic account has credits.</span>
               : <span>Running without Claude — <Link href="/settings" className="text-teal hover:underline">add your Anthropic key</Link> for live AI generation.</span>)}
           </div>
