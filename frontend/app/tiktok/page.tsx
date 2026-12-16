@@ -104,7 +104,7 @@ export default function TikTokPage() {
           <ul className="space-y-1.5">
             <li>✓ Sign in on TikTok&apos;s own page; your profile and follower stats</li>
             <li>✓ Send to inbox as draft (<b className="text-soft">video.upload</b>) — you finish posting in the app</li>
-            <li>✓ Direct Post (<b className="text-soft">video.publish</b>) — {data?.review_pending ? <b className="text-amber">until TikTok finishes reviewing Mindalgi, only to a private TikTok account, as &quot;Only me&quot;</b> : "public or private, as you choose"}</li>
+            <li>✓ Direct Post (<b className="text-soft">video.publish</b>) — {data?.review_pending ? "private posts to a private TikTok account for now, while TikTok reviews Mindalgi" : "public or private, as you choose"}</li>
             <li>✓ Views, likes, comments, shares per video</li>
           </ul>
           <ul className="space-y-1.5">

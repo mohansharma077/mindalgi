@@ -79,11 +79,27 @@ def tt_creator(db: Session = Depends(get_db)):
 
 
 # ---------------------------------------------------------------- publications / calendar
+def _title(db: Session, p: Publication, v: Video | None) -> str:
+    """Script title, else the AI Video Clipper clip's title, else the caption's opening words."""
+    s = db.get(Script, v.script_id) if v and v.script_id else None
+    if s and s.title:
+        return s.title
+    if v and v.clip_id:
+        try:  # the clipper is an optional module
+            from ..modules.clipping.models import Clip
+            c = db.get(Clip, v.clip_id)
+            if c and c.title:
+                return c.title
+        except ImportError:
+            pass
+    words = (p.caption or "").split()
+    return " ".join(words[:8]) + ("…" if len(words) > 8 else "")
+
+
 def _pub(db: Session, p: Publication) -> dict:
     v = db.get(Video, p.video_id)
-    s = db.get(Script, v.script_id) if v else None
     return {**to_dict(p), "video_url": media_url(v.path) if v else None,
-            "thumbnail_url": media_url(v.thumbnail_path) if v else None, "title": s.title if s else "",
+            "thumbnail_url": media_url(v.thumbnail_path) if v else None, "title": _title(db, p, v),
             "uses_placeholder_media": v.uses_placeholder_media if v else None}
 
 
