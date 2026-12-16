@@ -35,7 +35,7 @@ const ACCOUNT_NAV = [
   { href: "/admin", label: "Admin", icon: Shield, admin: true },
 ];
 
-function Logo() {
+function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <Link href="/" className="flex items-center gap-2.5 px-2">
       <div className="relative h-8 w-8 overflow-hidden rounded-xl bg-gradient-to-br from-violet to-teal">
@@ -44,7 +44,7 @@ function Logo() {
       </div>
       <div>
         <div className="text-[15px] font-semibold tracking-tight">Mindalgi</div>
-        <div className="-mt-0.5 text-[10px] uppercase tracking-[0.18em] text-muted">Creator Studio</div>
+        <div className={clsx("-mt-0.5 text-[10px] uppercase tracking-[0.18em] text-muted", compact && "hidden sm:block")}>Creator Studio</div>
       </div>
     </Link>
   );
@@ -196,11 +196,11 @@ function PublicShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen">
       <header className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-4 md:px-8">
-        <Logo />
-        <nav className="flex items-center gap-2 text-xs">
-          <Link href="/pricing" className="rounded-lg px-3 py-1.5 text-soft hover:text-cream">Pricing</Link>
-          <Link href="/login" className="rounded-lg px-3 py-1.5 text-soft hover:text-cream">Sign in</Link>
-          <Link href="/signup"><Button size="sm" variant="primary">Start free</Button></Link>
+        <Logo compact />
+        <nav className="flex items-center gap-1 whitespace-nowrap text-xs sm:gap-2">
+          <Link href="/pricing" className="rounded-lg px-2 py-1.5 text-soft hover:text-cream sm:px-3">Pricing</Link>
+          <Link href="/login" className="rounded-lg px-2 py-1.5 text-soft hover:text-cream sm:px-3">Sign in</Link>
+          <Link href="/signup"><Button size="sm" variant="primary" className="whitespace-nowrap">Start free</Button></Link>
         </nav>
       </header>
       <main className="mx-auto max-w-[1200px] px-4 pb-16 pt-6 md:px-8">{children}</main>

@@ -112,6 +112,7 @@ export function AuthForm({ mode, invite, lockedEmail, onDone }: { mode: "login" 
         {mode === "login" ? "Sign in" : invite ? "Create account & join" : "Create free account"}
       </Button>
       {mode === "signup" && <p className="text-center text-[11px] text-muted">Free plan: every tool, 50 credits a month, no card needed.</p>}
+      {mode === "signup" && <p className="text-center text-[11px] text-muted">By creating an account you agree to the <Link href="/terms" className="text-soft underline hover:text-cream">Terms of Service</Link> and confirm you&apos;ve read the <Link href="/privacy" className="text-soft underline hover:text-cream">Privacy Policy</Link>.</p>}
     </form>
   );
 }
