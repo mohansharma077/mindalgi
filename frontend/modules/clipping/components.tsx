@@ -511,7 +511,7 @@ export function ClipEditor({ clipId, project, open, onClose, onChanged }: { clip
         </div>
       </div>
       <ScheduleModal open={schedule} onClose={(created) => { setSchedule(false); if (created) toast.ok("Queued — approve it in the Publishing Calendar"); }}
-        video={v ? { id: v.id, title: f.title, caption: f.description || f.title, hashtags: f.hashtags.split(/[\s,]+/).filter(Boolean), ai_generated: false } : null} />
+        video={v ? { id: v.id, url: v.url, duration_s: v.duration_s, title: f.title, caption: f.description || f.title, hashtags: f.hashtags.split(/[\s,]+/).filter(Boolean), ai_generated: false } : null} />
     </Modal>
   );
 }
