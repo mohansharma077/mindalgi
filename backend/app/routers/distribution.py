@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import worker
 from ..config import get_settings
 from ..db import get_db
-from ..models import Comment, Publication, Script, StrategyLesson, Video
+from ..models import Comment, Publication, Script, StrategyLesson, Video, utcnow
 from ..security import audit
 from ..services import analytics, comments as comments_svc, publishing, strategy, tiktok
 from ..services.app_settings import get_setting
@@ -202,6 +202,19 @@ def retry_pub(pid: int, db: Session = Depends(get_db)):
 class ManualIn(BaseModel):
     share_url: str | None = None
     tiktok_video_id: str | None = None
+
+
+@router.post("/publications/{pid}/post-now")
+def post_now(pid: int, db: Session = Depends(get_db)):
+    """Send an approved, scheduled post now instead of waiting for its time. Never skips approval."""
+    p = db.get(Publication, pid) or _404()
+    if p.status != "scheduled" or not p.approved:
+        raise HTTPException(400, "Only approved, scheduled posts can be sent now")
+    p.scheduled_at, p.next_retry_at = utcnow(), None
+    audit(db, "publication.post_now", "publication", p.id)
+    db.commit()
+    worker.kick()
+    return _pub(db, p)
 
 
 @router.post("/publications/{pid}/manual-published")

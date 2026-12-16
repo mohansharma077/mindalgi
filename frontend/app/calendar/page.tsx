@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, Copy, Download, ExternalLink, RotateCw, X } from "lucide-react";
+import { CalendarClock, Check, Copy, Download, ExternalLink, RotateCw, Send, X } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, Card, Empty, Input, Modal, Notice, PageHeader, Skeleton, StatusBadge, Tabs, toast } from "@/components/ui";
 import { api, fmt, useData } from "@/lib/api";
@@ -99,6 +99,7 @@ export default function Calendar() {
                 {p.status === "manual_pending" && <Button size="sm" variant="primary" onClick={() => setManual(p)}>Publish manually</Button>}
                 {p.status === "sent_to_drafts" && <Button size="sm" onClick={() => setManual(p)}>Link live video</Button>}
                 {p.status === "processing" && <Button size="sm" onClick={() => act(`/api/publications/${p.id}/poll`, "Status refreshed")}><RotateCw className="h-3.5 w-3.5" />Check status</Button>}
+                {p.status === "scheduled" && <Button size="sm" variant="primary" onClick={() => act(`/api/publications/${p.id}/post-now`, "Sending to TikTok now")}><Send className="h-3.5 w-3.5" />Post now</Button>}
                 {p.status === "scheduled" && <Button size="sm" variant="ghost" onClick={() => act(`/api/publications/${p.id}/cancel`, "Cancelled")}>Cancel</Button>}
               </div>
             ))}

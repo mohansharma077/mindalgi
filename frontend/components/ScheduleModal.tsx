@@ -82,7 +82,12 @@ export default function ScheduleModal({ video, open, onClose }: { video: any; op
         <Field label="Caption" hint={`${caption.length}/2200`}><Textarea value={caption} onChange={(e) => setCaption(e.target.value)} /></Field>
         <Field label="Hashtags"><Input value={tags} onChange={(e) => setTags(e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Publish at (your local time)"><Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field>
+          <Field label="Publish at (your local time)">
+            <div className="flex gap-2">
+              <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+              <Button type="button" size="sm" variant="ghost" title="Post as soon as you approve it" onClick={() => setWhen(localInput(new Date()))}>Now</Button>
+            </div>
+          </Field>
           <Field label="Method">
             <Select value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="draft" disabled={!connected}>Send to TikTok inbox (draft)</option>
