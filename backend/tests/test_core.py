@@ -127,3 +127,13 @@ def test_tiktok_errors_creators_can_act_on_are_plain(monkeypatch):
     with pytest.raises(tiktok.TikTokError) as e:
         tiktok._call(None, None, "POST", "/x")
     assert "Private account" in str(e.value) and "Only me" in str(e.value) and e.value.code == "unaudited_client_can_only_post_to_private_accounts"
+
+
+def test_tiktok_review_status_is_set_by_an_admin_not_guessed(client):
+    assert client.get("/api/tiktok/status").json()["review_pending"] is True  # default until TikTok approves
+    assert client.get("/api/tiktok/capabilities").json()["review_pending"] is True
+    try:
+        assert client.put("/api/settings/tiktok_platform", json={"value": {"app_reviewed": True}}).status_code == 200
+        assert client.get("/api/tiktok/status").json()["review_pending"] is False
+    finally:
+        client.put("/api/settings/tiktok_platform", json={"value": {"app_reviewed": False}})

@@ -21,6 +21,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from .app_settings import get_setting
 from ..models import AccountSnapshot, OAuthState, TikTokAccount, utcnow
 from ..security import audit, decrypt, encrypt, get_secret
 
@@ -226,7 +227,8 @@ def capabilities(db: Session) -> dict:
            "features": [{"scope": s, "description": d, "granted": s in granted} for s, d in SCOPE_FEATURES.items()],
            "can_direct_post": "video.publish" in granted, "can_upload_draft": "video.upload" in granted,
            "can_read_video_metrics": "video.list" in granted, "creator_info": None, "creator_info_error": None,
-           "likely_unaudited": None}
+           "app_reviewed": bool(get_setting(db, "tiktok_platform").get("app_reviewed"))}
+    out["review_pending"] = not out["app_reviewed"]
     out["recommended_mode"] = "direct" if out["can_direct_post"] else "draft" if out["can_upload_draft"] else "manual"
     if acc and out["can_direct_post"]:
         try:
@@ -234,14 +236,13 @@ def capabilities(db: Session) -> dict:
             out["creator_info"] = {k: info.get(k) for k in ("creator_nickname", "creator_username", "privacy_level_options",
                                                              "comment_disabled", "duet_disabled", "stitch_disabled",
                                                              "max_video_post_duration_sec")}
-            opts = info.get("privacy_level_options") or []
-            out["likely_unaudited"] = opts == ["SELF_ONLY"]
         except Exception as e:  # report, don't guess
             out["creator_info_error"] = str(e)[:300]
     out["notes"] = [
         "Scopes come from TikTok's token response, so this list shows what TikTok actually approved for your app.",
-        "Apps that haven't passed TikTok's audit can only Direct Post as private (SELF_ONLY); the API doesn't report "
-        "audit status directly, so 'likely unaudited' is inferred from the privacy options TikTok returns.",
+        "Until TikTok approves the app's audit, Direct Post only works to private TikTok accounts with posts set to "
+        "Only me (SELF_ONLY). TikTok doesn't report audit status, so turn on 'TikTok has approved Mindalgi' here "
+        "once it does.",
         "Drafts (video.upload) land in your TikTok inbox; you add sounds/edits and post from the app.",
     ]
     return out

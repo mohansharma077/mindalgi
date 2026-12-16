@@ -41,6 +41,7 @@ export default function ScheduleModal({ video, open, onClose }: { video: any; op
   const [ai, setAi] = useState(true);
   const [busy, setBusy] = useState(false);
   const [connected, setConnected] = useState<boolean | null>(null);
+  const [reviewPending, setReviewPending] = useState(false);
   const [creator, setCreator] = useState<CreatorInfo | null>(null);
   const [creatorError, setCreatorError] = useState<string | null>(null);
   const [allow, setAllow] = useState({ comment: false, duet: false, stitch: false });
@@ -58,6 +59,7 @@ export default function ScheduleModal({ video, open, onClose }: { video: any; op
     Promise.all([api("/api/calendar"), api("/api/tiktok/capabilities")]).then(([c, s]) => {
       const isConnected = !!s.connected;
       setConnected(isConnected);
+      setReviewPending(!!s.review_pending);
       setMode(isConnected ? s.recommended_mode : "manual");
       setCreator(s.creator_info || null);
       setCreatorError(s.creator_info_error || null);
@@ -69,7 +71,9 @@ export default function ScheduleModal({ video, open, onClose }: { video: any; op
 
   if (!video) return null;
   const direct = mode === "direct";
-  const options = creator?.privacy_level_options || [];
+  // Before TikTok approves the app it refuses everything but Only me, even when creator_info offers more.
+  const offered: string[] = creator?.privacy_level_options || [];
+  const options = reviewPending ? offered.filter((p) => p === "SELF_ONLY") : offered;
   const maxLen = creator?.max_video_post_duration_sec;
   const tooLong = direct && !!maxLen && !!video.duration_s && video.duration_s > maxLen;
   const commercialIncomplete = commercial && !ownBrand && !branded;
@@ -109,7 +113,10 @@ export default function ScheduleModal({ video, open, onClose }: { video: any; op
             {video.url && <video src={video.url} controls playsInline className="mx-auto max-h-64 rounded-lg bg-black" />}
             {tooLong && <Notice tone="error">This video is {Math.round(video.duration_s)}s. This TikTok account can post videos up to {maxLen}s.</Notice>}
 
-            <Field label="Who can see this post" hint={options.length === 1 && options[0] === "SELF_ONLY" ? "TikTok only allows private posts until it has reviewed this app." : undefined}>
+            {reviewPending && (
+              <Notice>Until TikTok finishes reviewing Mindalgi, direct posts only work if your <b>TikTok account is private</b>, and they post as Only me. To make it private: TikTok app → Profile → menu → Settings and privacy → Privacy → Private account. Or send it as a draft to your TikTok inbox instead.</Notice>
+            )}
+            <Field label="Who can see this post">
               <Select value={privacy} onChange={(e) => setPrivacy(e.target.value)}>
                 <option value="" disabled>Choose…</option>
                 {options.map((p) => {

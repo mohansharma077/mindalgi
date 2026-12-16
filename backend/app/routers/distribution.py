@@ -25,7 +25,8 @@ router = APIRouter(prefix="/api")
 def tt_status(db: Session = Depends(get_db)):
     acc = tiktok.get_account(db)
     return {"configured": tiktok.configured(db), "redirect_uri": tiktok.redirect_uri(), "scopes_requested": tiktok.SCOPES,
-            "account": to_dict(acc, exclude={"access_token_enc", "refresh_token_enc"}) if acc else None}
+            "account": to_dict(acc, exclude={"access_token_enc", "refresh_token_enc"}) if acc else None,
+            "review_pending": not get_setting(db, "tiktok_platform").get("app_reviewed")}
 
 
 @router.get("/tiktok/capabilities")

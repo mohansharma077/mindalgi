@@ -3,7 +3,7 @@
 import { CheckCircle2, Link2, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Badge, Button, Card, Empty, Notice, PageHeader, Skeleton, Stat, toast } from "@/components/ui";
+import { Badge, Button, Card, Empty, Notice, PageHeader, Skeleton, Stat, Toggle, toast } from "@/components/ui";
 import { api, fmt, useData } from "@/lib/api";
 import { useQueryParam } from "@/lib/useQuery";
 import { useMe } from "@/lib/session";
@@ -104,7 +104,7 @@ export default function TikTokPage() {
           <ul className="space-y-1.5">
             <li>✓ Sign in on TikTok&apos;s own page; your profile and follower stats</li>
             <li>✓ Send to inbox as draft (<b className="text-soft">video.upload</b>) — you finish posting in the app</li>
-            <li>✓ Direct Post (<b className="text-soft">video.publish</b>) — <b className="text-amber">private (&quot;Only me&quot;) until TikTok finishes reviewing Mindalgi</b></li>
+            <li>✓ Direct Post (<b className="text-soft">video.publish</b>) — {data?.review_pending ? <b className="text-amber">until TikTok finishes reviewing Mindalgi, only to a private TikTok account, as &quot;Only me&quot;</b> : "public or private, as you choose"}</li>
             <li>✓ Views, likes, comments, shares per video</li>
           </ul>
           <ul className="space-y-1.5">
@@ -155,15 +155,24 @@ function Capabilities() {
             <div className="text-muted">Publishing method Mindalgi will use</div>
             <div className="mt-0.5 text-base font-semibold text-cream">{modeLabel[cap.recommended_mode]}</div>
           </div>
-          {!isAdmin && cap.likely_unaudited && (
-            <Notice>Until TikTok finishes reviewing Mindalgi, posts sent directly can only be private (&quot;Only me&quot;). Drafts sent to your TikTok inbox work normally: you finish and post them in the TikTok app.</Notice>
+          {cap.review_pending && (
+            <Notice>Until TikTok finishes reviewing Mindalgi, posting directly only works if your <b>TikTok account is private</b> (TikTok app → Profile → menu → Settings and privacy → Privacy → Private account), and posts go up as Only me. Drafts sent to your TikTok inbox work normally: you finish and post them in the TikTok app.</Notice>
+          )}
+          {isAdmin && (
+            <div className="rounded-xl border border-line bg-black/20 p-3">
+              <Toggle checked={!!cap.app_reviewed} label="TikTok has approved Mindalgi's app review"
+                onChange={async (v) => {
+                  try { await api("/api/settings/tiktok_platform", { method: "PUT", body: { value: { app_reviewed: v } } }); toast.ok(v ? "Marked as approved" : "Marked as in review"); reload(); }
+                  catch (e: any) { toast.error(e.message); }
+                }} />
+              <div className="mt-1 text-[11px] text-muted">TikTok doesn&apos;t report this through its API. Turn it on only after TikTok emails that the audit passed; until then customers are told to use a private account and Only me.</div>
+            </div>
           )}
           {isAdmin && cap.creator_info && (
             <div className="rounded-xl border border-line bg-black/20 p-3">
               <div className="text-muted">Live creator_info from TikTok</div>
               <div className="mt-1">Privacy options: {cap.creator_info.privacy_level_options?.join(", ") || "—"}</div>
               <div>Max video length: {cap.creator_info.max_video_post_duration_sec ?? "—"}s</div>
-              {cap.likely_unaudited && <div className="mt-1 text-amber">Only SELF_ONLY is offered, so your app is most likely unaudited: Direct Posts will be private until TikTok approves your app's audit.</div>}
             </div>
           )}
           {isAdmin && cap.creator_info_error && <Notice tone="warn">creator_info check failed: {cap.creator_info_error}</Notice>}

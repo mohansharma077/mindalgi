@@ -71,6 +71,7 @@ def test_users_are_kept_out_of_every_admin_route(client):
                                ("put", "/api/admin/config", {"billing": {"credits_per_usd": 1}}),
                                ("delete", "/api/admin/users/1", None),
                                ("put", "/api/settings/platform_budget", {"value": {"daily_limit_usd": 9999}}),
+                               ("put", "/api/settings/tiktok_platform", {"value": {"app_reviewed": True}}),
                                ("put", "/api/credentials/STRIPE_SECRET_KEY", {"value": "sk_test_123456"})]:
         r = getattr(c, method)(path, **({"json": body} if body is not None else {}))
         assert r.status_code == 403, (method, path, r.status_code)

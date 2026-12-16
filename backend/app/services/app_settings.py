@@ -42,6 +42,11 @@ DEFAULTS: dict[str, Any] = {
         "fallback_posting_hours": [12, 19],  # used only until real account data exists
     },
     # ---- platform settings (admin only; shared by every workspace)
+    "tiktok_platform": {
+        # Set by an admin once TikTok approves the app's audit. TikTok doesn't report it through the API, and its
+        # privacy options are no guide (unaudited apps can be offered all three and still be refused).
+        "app_reviewed": False,
+    },
     "clipping_platform": {
         "sources": {"upload": True, "direct_url": True, "hls": True},  # import sources switched on for everyone
         "live_max_concurrent": 2,     # live recordings running at once across the platform
@@ -90,7 +95,7 @@ DEFAULTS: dict[str, Any] = {
 
 
 # Shared by the whole platform and editable only by admins. Everything else is per workspace.
-PLATFORM_KEYS = {"models", "media_providers", "billing", "platform_budget", "clipping_platform"}
+PLATFORM_KEYS = {"models", "media_providers", "billing", "platform_budget", "clipping_platform", "tiktok_platform"}
 
 
 def _merge(base: Any, value: Any) -> Any:
