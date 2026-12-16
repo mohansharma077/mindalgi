@@ -66,6 +66,9 @@ No narration needed; move slowly enough that each screen can be read. About 4–
 
 - Mindalgi is still connected to TikTok from testing: *TikTok Account* → **Disconnect** first, so the
   recording shows connecting from scratch.
+- **Set your TikTok account to Private** (TikTok app → Profile → menu → Settings and privacy → Privacy →
+  Private account). Until the review passes, TikTok refuses Direct Posts to public accounts
+  (`unaudited_client_can_only_post_to_private_accounts`), even when the post is set to Only me.
 - Analytics only shows something if the TikTok account has at least one **public** video. Post one from the
   TikTok app beforehand, or accept "No public videos returned" (an honest, real answer).
 - Don't show the Admin area, API keys or the developer portal at any point.

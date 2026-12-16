@@ -159,6 +159,19 @@ def disconnect(db: Session) -> bool:
 
 
 # ---------------------------------------------------------------- API helpers
+# TikTok error codes a creator can act on, said plainly (the code is kept on TikTokError.code).
+PLAIN_ERRORS = {
+    "unaudited_client_can_only_post_to_private_accounts":
+        "Until TikTok has reviewed Mindalgi, it only accepts posts to private TikTok accounts, set to Only me. "
+        "In the TikTok app: Profile → menu → Settings and privacy → Privacy → turn on Private account, then "
+        "queue the video again with \"Who can see this post\" set to Only me.",
+    "spam_risk_too_many_posts": "TikTok's daily posting limit for this account is reached. Try again tomorrow.",
+    "spam_risk_user_banned_from_posting": "TikTok isn't allowing this account to post right now.",
+    "privacy_level_option_mismatch": "That privacy option isn't available for this account any more. "
+                                     "Queue it again and choose from the current options.",
+}
+
+
 def _call(db: Session, acc: TikTokAccount, method: str, path: str, *, params=None, json=None) -> dict:
     tok = access_token(db, acc)
     r = httpx.request(method, f"{API}{path}", params=params, json=json, timeout=60,
@@ -170,7 +183,7 @@ def _call(db: Session, acc: TikTokAccount, method: str, path: str, *, params=Non
     err = j.get("error") or {}
     if r.status_code >= 400 or (err.get("code") not in (None, "ok")):
         code = err.get("code") or str(r.status_code)
-        raise TikTokError(f"TikTok {code}: {err.get('message', '')}", code,
+        raise TikTokError(PLAIN_ERRORS.get(code) or f"TikTok {code}: {err.get('message', '')}", code,
                           retryable=r.status_code in (429, 500, 502, 503, 504) or code in ("rate_limit_exceeded", "internal_error"))
     return j.get("data") or {}
 
@@ -235,7 +248,9 @@ def capabilities(db: Session) -> dict:
 
 
 def _chunk_plan(size: int) -> tuple[int, int]:
-    if size < MIN_CHUNK:
+    # Up to MAX_CHUNK (64 MB) goes in one piece, and then TikTok wants chunk_size == video_size; a single
+    # chunk declared smaller than the file is refused ("The chunk size is invalid").
+    if size <= MAX_CHUNK:
         return size, 1
     chunk = min(MAX_CHUNK, max(MIN_CHUNK, 10 * 1024 * 1024))
     return chunk, max(1, size // chunk)

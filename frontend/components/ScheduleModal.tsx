@@ -65,7 +65,7 @@ export default function ScheduleModal({ video, open, onClose }: { video: any; op
       const next = c.plan.find((x: any) => !x.taken);
       setWhen(localInput(next ? new Date(next.slot + "Z") : new Date(Date.now() + 3600e3)));
     });
-  }, [open, video]);
+  }, [open, video?.id]); // by id: callers may pass a fresh object each render, which would reset the form
 
   if (!video) return null;
   const direct = mode === "direct";
@@ -83,9 +83,9 @@ export default function ScheduleModal({ video, open, onClose }: { video: any; op
         <Field label="Hashtags"><Input value={tags} onChange={(e) => setTags(e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Publish at (your local time)">
-            <div className="flex gap-2">
-              <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-              <Button type="button" size="sm" variant="ghost" title="Post as soon as you approve it" onClick={() => setWhen(localInput(new Date()))}>Now</Button>
+            <div className="flex items-center gap-1.5">
+              <div className="min-w-0 flex-1"><Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></div>
+              <Button type="button" size="sm" variant="ghost" className="shrink-0" title="Post as soon as you approve it" onClick={() => setWhen(localInput(new Date()))}>Now</Button>
             </div>
           </Field>
           <Field label="Method">

@@ -65,8 +65,9 @@ def test_budget_guard(db):
 def test_tiktok_chunk_plan():
     MB = 1024 * 1024
     assert tiktok.chunks_for(3 * MB) == 1
-    assert tiktok.chunks_for(25 * MB) == 2  # 10MB chunks, remainder in last chunk
-    assert tiktok._chunk_plan(50_000_123)[1] == 4
+    assert tiktok._chunk_plan(13_661_411) == (13_661_411, 1)  # one piece: chunk_size must equal the file size
+    assert tiktok._chunk_plan(64 * MB) == (64 * MB, 1)
+    assert tiktok._chunk_plan(100 * MB) == (10 * MB, 10)  # 10MB chunks, remainder in the last chunk
 
 
 def test_tiktok_connect_requires_config(client):
@@ -109,3 +110,20 @@ def test_offline_mode_switch_overrides_saved_key(client):
     finally:
         client.put("/api/settings/models", json={"value": {"ai_enabled": True}})
         client.delete("/api/credentials/ANTHROPIC_API_KEY")
+
+
+def test_tiktok_errors_creators_can_act_on_are_plain(monkeypatch):
+    import httpx
+    import pytest
+    from app.services import tiktok
+
+    class R:
+        status_code = 403
+        def json(self):
+            return {"error": {"code": "unaudited_client_can_only_post_to_private_accounts", "message": "x"}}
+
+    monkeypatch.setattr(tiktok, "access_token", lambda db, acc: "t")
+    monkeypatch.setattr(httpx, "request", lambda *a, **k: R())
+    with pytest.raises(tiktok.TikTokError) as e:
+        tiktok._call(None, None, "POST", "/x")
+    assert "Private account" in str(e.value) and "Only me" in str(e.value) and e.value.code == "unaudited_client_can_only_post_to_private_accounts"
