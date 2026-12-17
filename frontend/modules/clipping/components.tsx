@@ -12,17 +12,23 @@ export const tc = (t: number) => {
   const s = Math.max(0, t);
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 };
-const BACKEND = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
 const TYPE_TONE: Record<string, any> = { Hook: "violet", "Q&A": "teal", Story: "amber", Insight: "teal", Reaction: "rose", Highlight: "amber" };
 
 // ---------------------------------------------------------------- source intake
-function uploadXHR(url: string, form: FormData, onProgress: (p: number) => void): Promise<any> {
+// Large files go up in 8 MB chunks through the site's own address (Cloudflare refuses single requests over 100 MB).
+// The server remembers how much arrived, so a dropped connection retries and a reloaded page resumes.
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const fmtBytes = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
+const fmtEta = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`);
+
+function putChunk(url: string, blob: Blob, onProgress: (loaded: number) => void): Promise<any> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open("POST", url);
-    const t = typeof window !== "undefined" ? localStorage.getItem("vm_token") : null;
+    x.open("PUT", url);
+    const t = localStorage.getItem("vm_token");
     if (t) x.setRequestHeader("Authorization", `Bearer ${t}`);
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => onProgress(e.loaded);
     x.onload = () => {
       let d: any = null;
       try { d = JSON.parse(x.responseText); } catch { d = x.responseText; }
@@ -30,8 +36,83 @@ function uploadXHR(url: string, form: FormData, onProgress: (p: number) => void)
       else reject(new ApiError(x.status, d?.detail ?? d));
     };
     x.onerror = () => reject(new ApiError(0, "network"));
-    x.send(form);
+    x.send(blob);
   });
+}
+
+type UpState = { sent: number; total: number; rate: number; note?: string };
+
+async function resumableUpload(file: File, title: string, onState: (s: UpState) => void, cancelled: () => boolean): Promise<any> {
+  const key = `mindalgi.upload:${file.name}:${file.size}:${file.lastModified}`;
+  let id = localStorage.getItem(key);
+  let sent = 0;
+  let chunk = 8 * 1024 * 1024;
+  if (id) {
+    try {
+      const st = await api(`/api/clipping/uploads/${id}`);
+      sent = st.received; chunk = st.chunk_size;
+    } catch { id = null; }
+  }
+  if (!id) {
+    const st = await api("/api/clipping/uploads", { body: { filename: file.name, size: file.size, title, rights_confirmed: true } });
+    id = st.upload_id as string; chunk = st.chunk_size;
+    localStorage.setItem(key, id);
+  }
+  const t0 = Date.now(), start = sent;
+  const report = (now: number, note?: string) => {
+    const secs = (Date.now() - t0) / 1000;
+    onState({ sent: now, total: file.size, rate: secs > 1 ? (now - start) / secs : 0, note });
+  };
+  report(sent, sent ? "Resuming where it stopped" : undefined);
+  let failures = 0;
+  while (sent < file.size) {
+    if (cancelled()) throw new Error("Upload cancelled");
+    try {
+      const r = await putChunk(`/api/clipping/uploads/${id}?offset=${sent}`, file.slice(sent, sent + chunk), (l) => report(sent + l));
+      sent = r.received; failures = 0;
+      report(sent);
+    } catch (e: any) {
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+        if (e.status === 404) localStorage.removeItem(key);
+        throw e;
+      }
+      if (++failures > 8) throw new Error("The connection keeps dropping. Click Upload again to carry on from where it stopped.");
+      const wait = Math.min(30, 2 ** failures);
+      report(sent, `Connection lost, retrying in ${wait} s…`);
+      await sleep(wait * 1000);
+      try { sent = (await api(`/api/clipping/uploads/${id}`)).received; } catch { /* retry the same chunk */ }
+    }
+  }
+  onState({ sent: file.size, total: file.size, rate: 0, note: "Reading video…" });
+  const p = await api(`/api/clipping/uploads/${id}/complete`, { method: "POST" });
+  localStorage.removeItem(key);
+  return p;
+}
+
+function PlatformGuide({ info, onUpload }: { info: any; onUpload: () => void }) {
+  return (
+    <div className="rounded-2xl border border-amber/30 bg-amber/[0.05] p-4">
+      <div className="flex gap-3">
+        {info.thumbnail_url && <img src={info.thumbnail_url} alt="" referrerPolicy="no-referrer" className="h-16 w-28 shrink-0 rounded-lg object-cover" />}
+        <div className="min-w-0">
+          <div className="text-[11px] uppercase tracking-wider text-amber">{info.name.split(" (")[0]} link</div>
+          <div className="truncate text-sm font-semibold text-cream">{info.title || "We recognised this link"}</div>
+          {info.author && <div className="text-xs text-muted">{info.author}</div>}
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-soft">{info.name.split(" (")[0]} doesn&apos;t let other apps download its videos, so Mindalgi can&apos;t fetch this link. If it&apos;s your video, it takes 3 clicks:</p>
+      <ol className="mt-2 space-y-1.5 text-xs text-muted">
+        {info.steps.map((s: string, i: number) => (
+          <li key={i} className="flex gap-2"><span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[10px] text-cream">{i + 1}</span>{s}</li>
+        ))}
+      </ol>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {info.open_url && <a href={info.open_url} target="_blank" rel="noopener noreferrer"><Button size="sm" variant="primary"><Link2 className="h-3.5 w-3.5" />{info.action || `Open ${info.name}`}</Button></a>}
+        <Button size="sm" onClick={onUpload}><Upload className="h-3.5 w-3.5" />I have the file, upload it</Button>
+      </div>
+      <p className="mt-2 text-[11px] text-muted">Not your video? You&apos;ll need the owner&apos;s permission and their original file.</p>
+    </div>
+  );
 }
 
 export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
@@ -40,32 +121,36 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [rights, setRights] = useState(false);
-  const [pct, setPct] = useState<number | null>(null);
+  const [up, setUp] = useState<UpState | null>(null);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
+  const [info, setInfo] = useState<any>(null);
+  const cancel = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const { data: sources } = useData<any[]>("/api/clipping/sources");
   const on = (k: string) => !sources || !!sources.find((s) => s.key === k)?.enabled;
   const exportOnly = (sources || []).filter((s) => s.status === "export_upload");
 
+  // Recognise pasted links (no download happens here: platform links just get their export guide).
+  useEffect(() => {
+    setInfo(null);
+    const u = url.trim();
+    if (!/^https?:\/\/\S+\.\S+/.test(u)) return;
+    const t = setTimeout(() => { api(`/api/clipping/link-info?url=${encodeURIComponent(u)}`).then(setInfo).catch(() => setInfo(null)); }, 350);
+    return () => clearTimeout(t);
+  }, [url]);
+  const platform = mode !== "upload" && info?.kind === "platform";
+
+  const pick = (f: File | null | undefined) => { if (f) { setFile(f); setMode("upload"); } };
+
   const submit = async () => {
     if (!rights) return toast.error(mode === "live" ? "Please confirm you're authorised to record this stream." : "Please confirm you have the rights to clip this video.");
     setBusy(true);
+    cancel.current = false;
     try {
       if (mode === "upload") {
         if (!file) throw new Error("Choose a video file first");
-        const form = new FormData();
-        form.append("file", file);
-        form.append("title", title);
-        form.append("rights_confirmed", "true");
-        setPct(0);
-        let p;
-        try {
-          p = await uploadXHR(`${BACKEND}/api/clipping/projects/upload`, form, setPct);
-        } catch (e: any) {
-          if (e instanceof ApiError && e.status === 0) p = await uploadXHR("/api/clipping/projects/upload", form, setPct);
-          else throw e;
-        }
+        const p = await resumableUpload(file, title, setUp, () => cancel.current);
         toast.ok("Uploaded — ready to analyse");
         onCreated(p);
       } else if (mode === "live") {
@@ -79,45 +164,50 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
       }
       setFile(null); setUrl(""); setTitle(""); setRights(false);
     } catch (e: any) {
-      toast.error(e?.detail?.message || e.message || String(e));
+      toast.error(e?.detail?.message || (typeof e?.detail === "string" ? e.detail : null) || e.message || String(e));
     } finally {
       setBusy(false);
-      setPct(null);
+      setUp(null);
     }
   };
 
+  const pct = up ? up.sent / up.total : 0;
   return (
-    <div className="space-y-4">
+    <div className="space-y-4"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDrag(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }}
+      onDrop={(e) => { if (e.dataTransfer.files?.length) { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); } }}>
       <Tabs value={mode} onChange={setMode} tabs={[{ id: "upload", label: <span className="flex items-center gap-1.5"><Upload className="h-3.5 w-3.5" />Upload file</span> },
-        ...(on("direct_url") || on("hls") ? [{ id: "link", label: <span className="flex items-center gap-1.5"><Link2 className="h-3.5 w-3.5" />Video link</span> }] : []),
+        ...(on("direct_url") || on("hls") ? [{ id: "link", label: <span className="flex items-center gap-1.5"><Link2 className="h-3.5 w-3.5" />Paste a link</span> }] : []),
         ...(on("hls") ? [{ id: "live", label: <span className="flex items-center gap-1.5"><Radio className="h-3.5 w-3.5" />Live stream</span> }] : [])]} />
       {mode === "upload" ? (
-        <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-          onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}
-          onClick={() => input.current?.click()}
+        <div onClick={() => !busy && input.current?.click()}
           className={clsx("flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-10 text-center transition",
             drag ? "border-teal/60 bg-teal/[0.05]" : "border-line hover:border-white/20")}>
           <Film className="mb-2 h-7 w-7 text-muted" />
-          <div className="text-sm text-soft">{file ? file.name : "Drop a long video here, or click to choose"}</div>
-          <div className="mt-1 text-xs text-muted">{file ? `${(file.size / 1e6).toFixed(0)} MB` : "MP4, MOV, MKV, WEBM · podcasts, interviews, talks, streams, vlogs"}</div>
-          <input ref={input} type="file" accept="video/*,.mkv" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+          <div className="text-sm text-soft">{file ? file.name : drag ? "Drop it here" : "Drop a long video here, or click to choose"}</div>
+          <div className="mt-1 text-xs text-muted">{file ? fmtBytes(file.size) : "MP4, MOV, MKV, WEBM up to 4 GB · podcasts, interviews, talks, streams, vlogs"}</div>
+          {!file && <div className="mt-1 text-[11px] text-muted">Big files are fine: if the connection drops, the upload carries on where it stopped.</div>}
+          <input ref={input} type="file" accept="video/*,.mkv" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
         </div>
       ) : mode === "live" ? (
         <div className="space-y-2">
           <Field label="Live stream link (HLS)" hint="https://…/live/index.m3u8">
             <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://stream.example.com/live/show.m3u8" />
           </Field>
-          <Notice>Records an unencrypted HLS stream you own or are authorised to record (your own streaming server, encoder or CDN). Every minute is transcribed and scanned, and highlights appear with timestamps while it runs. When the stream ends or you stop it, the recording becomes a source with ready-made clips. Uses analysis credits per minute recorded. Encrypted (DRM) streams and platform links are refused.</Notice>
+          {platform ? <PlatformGuide info={info} onUpload={() => setMode("upload")} /> :
+            <Notice>Records an unencrypted HLS stream you own or are authorised to record (your own streaming server, encoder or CDN). Every minute is transcribed and scanned, and highlights appear with timestamps while it runs. When the stream ends or you stop it, the recording becomes a source with ready-made clips. Uses analysis credits per minute recorded. Encrypted (DRM) streams and platform links are refused.</Notice>}
         </div>
       ) : (
         <div className="space-y-2">
-          <Field label="Link to a video file or a finished HLS stream" hint="https://…/episode.mp4 or …/replay.m3u8">
-            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://cdn.example.com/podcast-ep12.mp4" />
+          <Field label="Paste a link" hint="a video file, a finished .m3u8 stream, or a YouTube / TikTok / Vimeo / Twitch link">
+            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://youtu.be/… or https://cdn.example.com/podcast-ep12.mp4" />
           </Field>
-          <Notice>Links must return the video itself: your CDN, cloud storage “direct download” links, a podcast host’s media URL, or a finished .m3u8 stream.</Notice>
+          {platform ? <PlatformGuide info={info} onUpload={() => setMode("upload")} /> :
+            <Notice>Links that return the video itself are downloaded for you: your CDN, cloud storage &ldquo;direct download&rdquo; links, a podcast host&apos;s media URL, or a finished .m3u8 stream. Paste a YouTube or other platform link to see how to get your file.</Notice>}
         </div>
       )}
-      {mode !== "upload" && exportOnly.length > 0 && (
+      {mode !== "upload" && !platform && exportOnly.length > 0 && (
         <details className="rounded-xl border border-line bg-black/10 px-3 py-2 text-xs">
           <summary className="cursor-pointer text-soft">Video on YouTube, Twitch, TikTok, Instagram or Facebook?</summary>
           <p className="mt-2 text-muted">These platforms don’t let other apps download their videos, so their links can’t be imported. Export your own video with the platform’s own tool, then upload the file:</p>
@@ -126,18 +216,30 @@ export function SourceIntake({ onCreated }: { onCreated: (p: any) => void }) {
           </ul>
         </details>
       )}
-      <Field label="Title (optional)"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Podcast ep. 12 — sleep science" /></Field>
-      <label className="flex items-start gap-2 text-xs text-soft">
-        <input type="checkbox" className="mt-0.5 accent-violet-500" checked={rights} onChange={(e) => setRights(e.target.checked)} />
-        {mode === "live" ? "I own this stream or am authorised to record, clip and repost it." : "I own this video or have permission to clip and repost it."}
-      </label>
-      {pct !== null && (
-        <div><div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-teal transition-all" style={{ width: `${Math.round(pct * 100)}%` }} /></div>
-          <div className="mt-1 text-[11px] text-muted">{pct < 1 ? `Uploading ${Math.round(pct * 100)}%` : "Reading video…"}</div></div>
+      {!platform && <>
+        <Field label="Title (optional)"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Podcast ep. 12 — sleep science" /></Field>
+        <label className="flex items-start gap-2 text-xs text-soft">
+          <input type="checkbox" className="mt-0.5 accent-violet-500" checked={rights} onChange={(e) => setRights(e.target.checked)} />
+          {mode === "live" ? "I own this stream or am authorised to record, clip and repost it." : "I own this video or have permission to clip and repost it."}
+        </label>
+      </>}
+      {up && (
+        <div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-teal transition-all" style={{ width: `${Math.round(pct * 100)}%` }} /></div>
+          <div className="mt-1 flex justify-between gap-2 text-[11px] text-muted">
+            <span>{up.note || (pct < 1 ? `Uploading ${fmtBytes(up.sent)} of ${fmtBytes(up.total)} (${Math.floor(pct * 100)}%)` : "Reading video…")}</span>
+            {pct < 1 && up.rate > 0 && <span>{fmtBytes(up.rate)}/s · about {fmtEta((up.total - up.sent) / up.rate)} left</span>}
+          </div>
+        </div>
       )}
-      <Button variant="primary" loading={busy} onClick={submit} disabled={mode === "upload" ? !file : url.length < 8}>
-        {mode === "live" ? <Radio className="h-4 w-4" /> : <Scissors className="h-4 w-4" />}{mode === "upload" ? "Upload & prepare" : mode === "live" ? "Start recording" : "Fetch video"}
-      </Button>
+      {!platform && (
+        <div className="flex gap-2">
+          <Button variant="primary" loading={busy} onClick={submit} disabled={mode === "upload" ? !file : url.length < 8}>
+            {mode === "live" ? <Radio className="h-4 w-4" /> : <Scissors className="h-4 w-4" />}{mode === "upload" ? "Upload & prepare" : mode === "live" ? "Start recording" : "Fetch video"}
+          </Button>
+          {busy && mode === "upload" && <Button onClick={() => { cancel.current = true; }}>Pause</Button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -275,7 +377,7 @@ function BrandControls({ e, setE }: { e: any; setE: (k: string, v: any) => void 
     try {
       const form = new FormData();
       form.append("file", f);
-      await uploadXHR("/api/clipping/brand/logo", form, () => {});
+      await api("/api/clipping/brand/logo", { method: "POST", form });
       toast.ok("Logo saved for this workspace");
       reload();
     } catch (err: any) {

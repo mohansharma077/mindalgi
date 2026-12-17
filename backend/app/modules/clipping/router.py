@@ -1,11 +1,13 @@
 """Clipping Studio API: sources, analysis, clip candidates, edits, variations, renders, credits."""
 from __future__ import annotations
 
+import json
 import re
+import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -93,34 +95,21 @@ def get_project(pid: int, db: Session = Depends(get_db)):
 RIGHTS_MSG = "Confirm that you own this video or have permission to clip and repost it."
 
 
-@router.post("/clipping/projects/upload")
-async def upload_source(file: UploadFile = File(...), title: str = Form(""), rights_confirmed: bool = Form(False),
-                        db: Session = Depends(get_db)):
-    if not rights_confirmed:
-        raise HTTPException(400, RIGHTS_MSG)
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in clipping.VIDEO_EXT:
-        raise HTTPException(400, f"Upload a video file ({', '.join(sorted(clipping.VIDEO_EXT))})")
+def _upload_cap(db: Session, size_hint: float = 0) -> int:
+    """Bytes this workspace may upload now: the upload limit, and never more than its plan's free storage."""
     ws = tenancy.current(db)
     permissions.require_quota(db, ws, "clip_projects_per_month", 1)
-    permissions.require_quota(db, ws, "storage_mb", (file.size or 0) / 1_048_576)
+    permissions.require_quota(db, ws, "storage_mb", size_hint / 1_048_576)
     cap = int(get_setting(db, "clipping")["max_upload_mb"]) * 1024 * 1024
-    if ws is not None:  # never accept more than the plan's storage has room for
+    if ws is not None:
         room = (permissions.plan_limits(billing.effective_plan(db, ws))["storage_mb"]
                 - permissions.storage_used_mb(db, ws)) * 1_048_576
         cap = int(max(0, min(cap, room)))
-    dest = clipping.sources_dir() / f"{uuid.uuid4().hex}{ext}"
-    size = 0
-    with open(dest, "wb") as f:
-        while chunk := await file.read(4 << 20):
-            size += len(chunk)
-            if size > cap:
-                f.close()
-                dest.unlink(missing_ok=True)
-                raise HTTPException(413, f"File exceeds the {cap // (1024 * 1024)} MB you have room for "
-                                         "(upload limit or your plan's storage)")
-            f.write(chunk)
-    p = ClipProject(title=(title or Path(file.filename or "video").stem)[:300], source_type="upload",
+    return cap
+
+
+def _project_from_file(db: Session, dest: Path, title: str, filename: str, size: int) -> dict:
+    p = ClipProject(title=(title or Path(filename or "video").stem)[:300], source_type="upload",
                     rights_confirmed=True, status="ingesting", progress="Reading video")
     db.add(p)
     db.commit()
@@ -134,6 +123,140 @@ async def upload_source(file: UploadFile = File(...), title: str = Form(""), rig
     audit(db, "clip_project.upload", "clip_project", p.id, {"bytes": size, "duration_s": p.duration_s})
     db.commit()
     return _project_out(db, p)
+
+
+@router.post("/clipping/projects/upload")
+async def upload_source(file: UploadFile = File(...), title: str = Form(""), rights_confirmed: bool = Form(False),
+                        db: Session = Depends(get_db)):
+    if not rights_confirmed:
+        raise HTTPException(400, RIGHTS_MSG)
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in clipping.VIDEO_EXT:
+        raise HTTPException(400, f"Upload a video file ({', '.join(sorted(clipping.VIDEO_EXT))})")
+    cap = _upload_cap(db, file.size or 0)
+    dest = clipping.sources_dir() / f"{uuid.uuid4().hex}{ext}"
+    size = 0
+    with open(dest, "wb") as f:
+        while chunk := await file.read(4 << 20):
+            size += len(chunk)
+            if size > cap:
+                f.close()
+                dest.unlink(missing_ok=True)
+                raise HTTPException(413, f"File exceeds the {cap // (1024 * 1024)} MB you have room for "
+                                         "(upload limit or your plan's storage)")
+            f.write(chunk)
+    return _project_from_file(db, dest, title, file.filename or "", size)
+
+
+# ---------------------------------------------------------------- resumable uploads
+# Large files go up in chunks (each request well under Cloudflare's 100 MB limit). The server keeps how much
+# it has received, so after a dropped connection or a page reload the browser asks and carries on from there.
+CHUNK = 8 * 1024 * 1024
+STALE_S = 24 * 3600
+
+
+def _uploads_dir() -> Path:
+    d = clipping.sources_dir() / "uploads"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _session(db: Session, uid: str) -> tuple[dict, Path, Path]:
+    if not re.fullmatch(r"[0-9a-f]{32}", uid):
+        _404("Upload not found")
+    meta, part = _uploads_dir() / f"{uid}.json", _uploads_dir() / f"{uid}.part"
+    if not meta.exists():
+        _404("Upload not found or expired. Start the upload again.")
+    s = json.loads(meta.read_text(encoding="utf-8"))
+    if s.get("workspace_id") != tenancy.current(db):
+        _404("Upload not found")
+    return s, meta, part
+
+
+def _clean_stale() -> None:
+    now = time.time()
+    for f in _uploads_dir().glob("*.*"):
+        if now - f.stat().st_mtime > STALE_S:
+            f.unlink(missing_ok=True)
+
+
+class UploadStart(BaseModel):
+    filename: str = Field(min_length=1, max_length=300)
+    size: int = Field(gt=0)
+    title: str = Field(default="", max_length=300)
+    rights_confirmed: bool = False
+
+
+@router.post("/clipping/uploads")
+def start_upload(body: UploadStart, db: Session = Depends(get_db)):
+    if not body.rights_confirmed:
+        raise HTTPException(400, RIGHTS_MSG)
+    ext = Path(body.filename).suffix.lower()
+    if ext not in clipping.VIDEO_EXT:
+        raise HTTPException(400, f"Upload a video file ({', '.join(sorted(clipping.VIDEO_EXT))})")
+    cap = _upload_cap(db)  # size is compared below, with a clearer message than the storage check gives
+    if body.size > cap:
+        limit = int(get_setting(db, "clipping")["max_upload_mb"])
+        raise HTTPException(413, f"This file is {body.size / 1e9:.1f} GB. You can upload up to "
+                                 f"{cap / 1e9:.1f} GB right now" + (" (your plan's free storage)." if cap < limit * 1048576 else "."))
+    _clean_stale()
+    uid = uuid.uuid4().hex
+    s = {"id": uid, "workspace_id": tenancy.current(db), "filename": body.filename[:300], "ext": ext,
+         "size": body.size, "title": body.title, "received": 0, "created": time.time()}
+    (_uploads_dir() / f"{uid}.json").write_text(json.dumps(s), encoding="utf-8")
+    (_uploads_dir() / f"{uid}.part").touch()
+    return {"upload_id": uid, "received": 0, "chunk_size": CHUNK, "size": body.size}
+
+
+@router.get("/clipping/uploads/{uid}")
+def upload_status(uid: str, db: Session = Depends(get_db)):
+    s, _, part = _session(db, uid)
+    return {"upload_id": uid, "received": part.stat().st_size if part.exists() else 0, "size": s["size"],
+            "chunk_size": CHUNK}
+
+
+@router.put("/clipping/uploads/{uid}")
+async def upload_chunk(uid: str, offset: int, request: Request, db: Session = Depends(get_db)):
+    s, meta, part = _session(db, uid)
+    have = part.stat().st_size if part.exists() else 0
+    if offset != have:  # the browser is out of step (e.g. a retried chunk that already arrived): say where we are
+        return {"received": have, "size": s["size"], "resync": True}
+    got = 0
+    with open(part, "ab") as f:
+        async for chunk in request.stream():
+            got += len(chunk)
+            if got > 2 * CHUNK or have + got > s["size"]:
+                f.truncate(have)
+                raise HTTPException(413, "Chunk too large")
+            f.write(chunk)
+    meta.touch()
+    return {"received": have + got, "size": s["size"]}
+
+
+@router.post("/clipping/uploads/{uid}/complete")
+def complete_upload(uid: str, db: Session = Depends(get_db)):
+    s, meta, part = _session(db, uid)
+    have = part.stat().st_size if part.exists() else 0
+    if have != s["size"]:
+        raise HTTPException(409, f"Upload incomplete: {have} of {s['size']} bytes received")
+    dest = clipping.sources_dir() / f"{uid}{s['ext']}"
+    part.replace(dest)
+    meta.unlink(missing_ok=True)
+    return _project_from_file(db, dest, s.get("title", ""), s["filename"], s["size"])
+
+
+@router.delete("/clipping/uploads/{uid}")
+def cancel_upload(uid: str, db: Session = Depends(get_db)):
+    _, meta, part = _session(db, uid)
+    part.unlink(missing_ok=True)
+    meta.unlink(missing_ok=True)
+    return {"ok": True}
+
+
+@router.get("/clipping/link-info")
+def link_info(url: str):
+    """What a pasted link is. Platform links come back with an export guide; nothing is downloaded."""
+    return sources.link_info(url[:1000])
 
 
 class LinkIn(BaseModel):

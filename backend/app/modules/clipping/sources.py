@@ -11,8 +11,11 @@ Admins can switch available sources off in Admin → Clipping.
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlparse
+
+import httpx
 
 from sqlalchemy.orm import Session
 
@@ -126,3 +129,83 @@ def check_hls_playlist(text: str) -> dict:
             raise SourceError("This stream is encrypted (DRM or AES). Encrypted streams can't be recorded; use an "
                               "unencrypted output from your own encoder, or upload the recording.")
     return {"live": "#EXT-X-ENDLIST" not in text, "master": "#EXT-X-STREAM-INF" in text}
+
+
+# ---------------------------------------------------------------- pasted platform links
+# We never download from these platforms. A pasted link is recognised so the person gets a short guide to
+# export their own video with the platform's own tool, plus the video's public title and thumbnail from the
+# platform's official oEmbed endpoint (public metadata, meant for embedding: no video data).
+_YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+OEMBED = {
+    "youtube": "https://www.youtube.com/oembed?format=json&url={url}",
+    "vimeo": "https://vimeo.com/api/oembed.json?url={url}",
+    "tiktok": "https://www.tiktok.com/oembed?url={url}",
+}
+GUIDES: dict[str, dict] = {
+    "youtube": {"action": "Open in YouTube Studio", "steps": [
+        "Open the video in YouTube Studio (button below). It opens for the channel that owns it.",
+        "Click ⋮ (Options) at the top right, then Download. In the Content list, hover the video → ⋮ → Download also works.",
+        "Drop the downloaded MP4 here."]},
+    "vimeo": {"action": "Open in Vimeo", "steps": [
+        "Open the video's settings on Vimeo (button below).",
+        "Choose Download, then the original or highest-quality file.",
+        "Drop the file here."]},
+    "tiktok": {"action": "Open TikTok", "steps": [
+        "In the TikTok app, open your video.",
+        "Tap ⋯ or the Share arrow, then Save video.",
+        "Move it to this computer, or open Mindalgi on your phone, and drop it here."]},
+    "twitch": {"action": "Open Video Producer", "steps": [
+        "Open Creator Dashboard → Content → Video Producer (button below).",
+        "Find the VOD, click ⋮, then Download.",
+        "Drop the downloaded file here."]},
+}
+
+
+def _youtube_id(u) -> str | None:
+    host = (u.hostname or "").lower()
+    path = [p for p in u.path.split("/") if p]
+    cand = None
+    if host.endswith("youtu.be") and path:
+        cand = path[0]
+    elif host.endswith("youtube.com"):
+        if path[:1] == ["watch"]:
+            cand = (parse_qs(u.query).get("v") or [None])[0]
+        elif len(path) >= 2 and path[0] in ("shorts", "live", "embed", "v"):
+            cand = path[1]
+    return cand if cand and _YT_ID.match(cand) else None
+
+
+def link_info(url: str) -> dict:
+    """What a pasted link is. Platform links get an export guide (and public oEmbed details); others don't."""
+    u = urlparse(url.strip())
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return {"kind": "invalid"}
+    plat = platform_for(u.hostname)
+    if not plat:
+        return {"kind": "hls" if is_hls(url) else "link"}
+    key = plat["key"]
+    out = {"kind": "platform", "platform": key, "name": plat["name"], "detail": plat["detail"],
+           "video_id": None, "open_url": None, "title": None, "thumbnail_url": None, "author": None,
+           **GUIDES.get(key, {"action": None, "steps": [plat["detail"], "Then drop the file here."]})}
+    if key == "youtube":
+        vid = _youtube_id(u)
+        out["video_id"] = vid
+        out["open_url"] = f"https://studio.youtube.com/video/{vid}/edit" if vid else "https://studio.youtube.com/"
+    elif key == "vimeo":
+        m = re.search(r"/(\d{5,})", u.path)
+        out["video_id"] = m.group(1) if m else None
+        out["open_url"] = f"https://vimeo.com/manage/videos/{m.group(1)}" if m else "https://vimeo.com/manage/videos"
+    elif key == "twitch":
+        out["open_url"] = "https://dashboard.twitch.tv/"
+    if key in OEMBED and (key != "youtube" or out["video_id"]):
+        try:
+            canon = f"https://www.youtube.com/watch?v={out['video_id']}" if key == "youtube" else url.strip()
+            r = httpx.get(OEMBED[key].format(url=quote(canon, safe="")), timeout=4,
+                          headers={"User-Agent": USER_AGENT}, follow_redirects=True)
+            if r.status_code == 200:
+                d = r.json()
+                out.update(title=(d.get("title") or "")[:300] or None, author=(d.get("author_name") or "")[:200] or None,
+                           thumbnail_url=d.get("thumbnail_url") if str(d.get("thumbnail_url", "")).startswith("https://") else None)
+        except (httpx.HTTPError, ValueError):
+            pass  # details are a nicety; the guide works without them
+    return out
