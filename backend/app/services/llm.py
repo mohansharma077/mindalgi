@@ -138,14 +138,27 @@ def complete_json(db: Session, *, system: str, prompt: str, tier: str = "premium
     cached_tok = getattr(u, "cache_read_input_tokens", 0) or 0
     pin, pout = costs.LLM_PRICES.get(model, (4.0, 20.0))
     cost = in_tok / 1e6 * pin + cached_tok / 1e6 * pin * 0.1 + u.output_tokens / 1e6 * pout
-    costs.record(db, provider="anthropic", model=model, operation=operation, cost_usd=cost,
-                 input_units=in_tok + cached_tok, output_units=u.output_tokens, cached=cached_tok > 0,
-                 idea_id=idea_id, script_id=script_id)
+    rec = costs.record(db, provider="anthropic", model=model, operation=operation, cost_usd=cost,
+                       input_units=in_tok + cached_tok, output_units=u.output_tokens, cached=cached_tok > 0,
+                       idea_id=idea_id, script_id=script_id)
+
+    def unusable(reason: str) -> LLMError:
+        """No usable output: give the customer's credits back (the platform absorbs the provider cost)."""
+        charged = float(getattr(rec, "credits_charged", 0) or 0)
+        if charged > 0:
+            from . import credits
+
+            credits.refund(db, charged, f"Refund: {operation.replace('_', ' ')} produced no usable result",
+                           "usage_record", rec.id)
+        return LLMError(reason + (" Your credits for this attempt were refunded." if charged > 0 else ""))
 
     if msg.stop_reason == "refusal":
-        raise LLMError("The model declined this request (refusal). Try rephrasing the topic.")
+        raise unusable("The model declined this request. Try rephrasing the topic.")
     text = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text")
     if msg.stop_reason == "max_tokens" and not text.rstrip().endswith(("}", "]", "```")):
-        raise LLMError("Output was cut off (max_tokens). Try fewer items per request.")
-    return LLMResult(data=extract_json(text), model=model, input_tokens=in_tok,
-                     output_tokens=u.output_tokens, cost_usd=cost)
+        raise unusable("Claude's answer ran too long and was cut off.")
+    try:
+        data = extract_json(text)
+    except LLMError:
+        raise unusable("Claude's answer couldn't be read.") from None
+    return LLMResult(data=data, model=model, input_tokens=in_tok, output_tokens=u.output_tokens, cost_usd=cost)

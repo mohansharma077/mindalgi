@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Idea, ResearchCycle, StrategyLesson, TrendSignal, utcnow
 from ..security import audit
-from . import llm, trends
+from . import costs, credits, llm, trends
 from .app_settings import get_setting
 from .idea_bank import IDEA_BANK
 
@@ -108,6 +108,8 @@ Hard rules:
 - Scores are your estimates on a 0-10 scale; 'competition' is how saturated the topic is on TikTok (10 = very saturated).
 Return ONLY JSON."""
 
+IDEAS_PER_CALL = 5
+
 IDEA_PROMPT = """Creative territories (starting points, not limits): {territories}
 
 Live trend signals collected today (real data; metric labels say what the number means):
@@ -142,17 +144,26 @@ def _from_llm(db: Session, n: int, cycle_id: int, signals: list[TrendSignal], co
     sig_lines = "\n".join(
         f"- [{s.source}] {s.title} ({s.metric_label}: {int(s.metric_value) if s.metric_value else 'n/a'})"
         for s in signals[:80]) or "- (no live signals available this cycle)"
-    batches = [15] * (n // 15) + ([n % 15] if n % 15 else [])
+    # Each idea is long (17 fields), so ask for a few per call: one large reply runs past the output limit.
+    batches = [IDEAS_PER_CALL] * (n // IDEAS_PER_CALL) + ([n % IDEAS_PER_CALL] if n % IDEAS_PER_CALL else [])
     ideas: list[Idea] = []
     model_used = ""
+    stopped = ""
     for bsize in batches:
         avoid = "\n".join(f"- {t}" for t, _ in (existing + [(i.title, i.concept) for i in ideas])[-150:]) or "- none yet"
         prompt = IDEA_PROMPT.format(
             territories=", ".join(research["territories"]), signals=sig_lines,
             lessons="\n".join(f"- ({l.category}, {l.confidence}) {l.insight}" for l in lessons) or "- none yet (new account)",
-            avoid=avoid, n=bsize, k=min(5, bsize), styles=VISUAL_STYLES)
-        res = llm.complete_json(db, system=IDEA_SYSTEM.format(brand=brand["positioning"]), prompt=prompt,
-                                tier="premium", max_tokens=16000, operation="idea_generation", confirmed=confirmed)
+            avoid=avoid, n=bsize, k=max(1, round(bsize / 3)), styles=VISUAL_STYLES)
+        try:
+            res = llm.complete_json(db, system=IDEA_SYSTEM.format(brand=brand["positioning"]), prompt=prompt,
+                                    tier="premium", max_tokens=16000, operation="idea_generation",
+                                    confirmed=confirmed, effort="medium")
+        except (llm.LLMError, costs.BudgetExceeded, costs.PlanLimit, credits.InsufficientCredits) as e:
+            if not ideas:
+                raise
+            stopped = str(e)  # keep the ideas from the batches that worked
+            break
         model_used = res.model
         for raw in (res.data.get("ideas", []) if isinstance(res.data, dict) else res.data):
             title = str(raw.get("title", "")).strip()
@@ -172,7 +183,7 @@ def _from_llm(db: Session, n: int, cycle_id: int, signals: list[TrendSignal], co
                 score_notes={"all": f"AI estimate by {res.model} from live signals; audience_demand is an estimate, not measured TikTok volume"},
                 approaches=raw.get("approaches") or None, generated_by=res.model,
                 fingerprint=fingerprint(title), status="discovered"))
-    return ideas, model_used
+    return ideas, model_used, stopped
 
 
 def run_cycle(db: Session, *, confirmed: bool = False, n: int | None = None) -> ResearchCycle:
@@ -184,8 +195,10 @@ def run_cycle(db: Session, *, confirmed: bool = False, n: int | None = None) -> 
     cycle.sources = statuses
     try:
         if llm.available(db):
-            ideas, model = _from_llm(db, n, cycle.id, signals, confirmed)
+            ideas, model, stopped = _from_llm(db, n, cycle.id, signals, confirmed)
             cycle.generated_by = model
+            if stopped:
+                cycle.notes = f"Made {len(ideas)} of {n} ideas, then stopped: {stopped}"
         else:
             ideas = _from_bank(db, n, cycle.id, signals)
             cycle.generated_by = "offline idea bank (curated)"
