@@ -65,6 +65,9 @@ export default function Landing() {
         <p className="mt-3 text-[11px] text-muted">Free plan available. No card needed to start.</p>
       </section>
 
+      {/* real output from the AI Video Clipper */}
+      <Showcase />
+
       {/* how it works */}
       <section className="mt-20">
         <h2 className="text-center text-xs uppercase tracking-[0.2em] text-muted">How it works</h2>
@@ -144,5 +147,55 @@ export default function Landing() {
         </div>
       </section>
     </div>
+  );
+}
+
+
+// Real output: two frames from clips the AI Video Clipper rendered, and Claude's own notes on real moments it ranked.
+// Source footage is public domain (NASA); shown as an example of the tool's output, not an endorsement.
+const RANKED = [
+  { score: 71, kind: "Highlight", title: "\u201cBecause it is there\u201d: why we go to the moon",
+    why: "The Mallory \u2018because it is there\u2019 line leads to a powerful, complete, emotional close." },
+  { score: 71, kind: "Insight", title: "50,000 years of history squeezed into 50 years",
+    why: "The compressed-timeline analogy is a strong, novel hook that works standalone." },
+  { score: 70, kind: "Highlight", title: "Saturn rocket power equals 10,000 cars flat out",
+    why: "Vivid scale comparisons (10,000 cars, a 48-story building) give it spectacle and a clear build." },
+];
+
+function Showcase() {
+  return (
+    <section className="mt-16 rounded-3xl border border-line bg-black/20 p-5 md:p-8">
+      <div className="grid items-center gap-8 md:grid-cols-[auto_1fr]">
+        <div className="flex justify-center gap-3">
+          {[["clip-history", "A vertical clip with word-by-word captions, cut from a 1962 speech"],
+            ["clip-orbit", "A vertical clip with captions, cut from an astronaut Q&A recorded on the space station"]].map(([f, alt], i) => (
+            <img key={f} src={`/showcase/${f}.jpg`} alt={alt} width={540} height={960} loading="lazy"
+              className={`w-[42vw] max-w-[180px] rounded-2xl border border-white/10 shadow-2xl md:w-[180px] ${i ? "mt-8" : ""}`} />
+          ))}
+        </div>
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.2em] text-teal">AI Video Clipper · real output</div>
+          <h2 className="mt-2 font-serif text-2xl italic leading-snug text-cream md:text-3xl">One long video in. The moments worth posting out.</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            We gave it an 18-minute public-domain speech. It found the strongest moments, cut them to vertical, added captions,
+            and Claude explained each pick.
+          </p>
+          <ul className="mt-4 space-y-2">
+            {RANKED.map((r) => (
+              <li key={r.title} className="flex gap-3 rounded-2xl border border-line bg-black/30 p-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-violet/70 text-xs font-semibold text-cream">{r.score}</span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-cream">{r.title}
+                    <span className="rounded-full bg-white/[0.06] px-1.5 py-px text-[10px] font-normal text-muted">{r.kind}</span>
+                  </div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted"><Sparkles className="mr-1 inline h-3 w-3 text-violet" />Claude: {r.why}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-[10px] text-muted">Footage: public domain (NASA). Shown as an example of what the clipper produces; no endorsement implied.</p>
+        </div>
+      </div>
+    </section>
   );
 }

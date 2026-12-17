@@ -13,7 +13,7 @@ from ... import tenancy, worker
 from ...db import get_db
 from ...models import Clip, ClipProject, Job, Video
 from ...security import audit
-from ...services import billing, costs, credits, llm, media, permissions
+from ...services import billing, costs, credits, llm, media, permissions, plans
 from . import live, render as clip_render, service as clipping, sources
 from ...services.app_settings import get_setting
 from ...routers.common import media_url, to_dict
@@ -215,7 +215,8 @@ def analyse_estimate(pid: int, use_ai: bool = False, db: Session = Depends(get_d
     ai_usd = clipping.ai_estimate(db, int(cfg["max_clips"]) + 4) if use_ai else 0.0
     return {"credits": credits.analysis_cost(db, p.duration_s or 0), "balance": credits.balance(db),
             "ai_available": llm.available(db), "ai_reason": None if llm.available(db) else llm.offline_reason(db),
-            "ai_usd": round(ai_usd, 4), "whisper_model": cfg["whisper_model"],
+            "ai_usd": round(ai_usd, 4), "ai_credits": plans.credits_for_usd(db, ai_usd) if ai_usd else 0,
+            "whisper_model": cfg["whisper_model"],
             "whisper_installed": bool(clipping.clip_signals.whisper_model_path(cfg["whisper_model"])),
             "minutes": round((p.duration_s or 0) / 60, 1), "defaults": {k: cfg[k] for k in ("min_len", "max_len", "max_clips", "min_score")}}
 

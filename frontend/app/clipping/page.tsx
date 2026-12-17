@@ -144,7 +144,7 @@ function ProjectView({ id, onCredits }: { id: number; onCredits: () => void }) {
 // ---------------------------------------------------------------- analysis panel
 function AnalysePanel({ p, onStarted }: { p: any; onStarted: () => void }) {
   const ready = ["ready", "analysed", "failed"].includes(p.status) && p.source_url_media;
-  const [useAi, setUseAi] = useState(false);
+  const [useAi, setUseAi] = useState(true); // Claude ranking is on by default (about 2p a video); only sent when AI is available
   const { data: est } = useData<any>(ready ? `/api/clipping/projects/${p.id}/estimate?use_ai=${useAi}` : null);
   const [f, setF] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -194,7 +194,7 @@ function AnalysePanel({ p, onStarted }: { p: any; onStarted: () => void }) {
           </div>
           <div className="rounded-xl border border-line bg-black/20 p-3">
             <Toggle checked={useAi && !!est?.ai_available} onChange={setUseAi} label={<span className="flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5 text-violet" />Let Claude re-rank and write titles</span>} />
-            <div className="mt-1 text-[11px] text-muted">{est?.ai_available ? `Adds up to ${fmt.usd(est.ai_usd, 3)} (asks first above your confirmation limit).` : `Unavailable: ${est?.ai_reason}. Rule-based scoring and copy are used.`}</div>
+            <div className="mt-1 text-[11px] text-muted">{est?.ai_available ? (useAi ? `Claude picks the strongest moments and explains why. Adds up to ${est.ai_credits} credits; unused credits aren't taken.` : "Off: clips are scored by Mindalgi's own rules, with no extra credits.") : "Not available right now, so clips are scored by Mindalgi's own rules."}</div>
           </div>
           {est && !est.whisper_installed && <Notice tone="warn">The Whisper model “{est.whisper_model}” is not installed, so speech can’t be transcribed.</Notice>}
           <div className="flex items-center justify-between rounded-xl bg-amber/[0.06] px-3 py-2 text-xs">
