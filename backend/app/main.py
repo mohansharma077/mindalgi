@@ -21,7 +21,7 @@ from .db import init_db  # noqa: E402
 from . import tenancy  # noqa: E402,F401  (workspace isolation hooks)
 from .deps import studio_access  # noqa: E402
 from .modules import all_modules  # noqa: E402
-from .routers import admin, auth, billing, content, core, distribution  # noqa: E402
+from .routers import admin, auth, billing, content, core, distribution, pull  # noqa: E402
 from .security import redact, require_access  # noqa: E402
 
 
@@ -122,7 +122,7 @@ async def security_headers(request: Request, call_next):
 
 @app.middleware("http")
 async def rate_limit(request: Request, call_next):
-    if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/media/"):
+    if request.url.path.startswith("/api/") and not request.url.path.startswith(("/api/media/", "/api/pull/")):
         ip = ratelimit.client_ip(request)  # the visitor, not the local proxy every request arrives through
         now = time.time()
         q = _hits[ip]
@@ -184,6 +184,8 @@ async def _unexpected(request: Request, e: Exception):
 # Public: sign-in, pricing, Stripe webhook. Account/billing/admin routes authenticate per endpoint.
 for r in (auth.router, billing.public, billing.router, admin.router):
     app.include_router(r, dependencies=[Depends(require_access)] if r is not billing.public else [])
+# Public by design: one-video links TikTok fetches for PULL_FROM_URL; each is signed and expires (services/pull_links).
+app.include_router(pull.router)
 # The studio: signed-in members only, scoped to their active workspace.
 for r in (core.router, content.router, distribution.router):
     app.include_router(r, dependencies=[Depends(require_access), Depends(studio_access)])

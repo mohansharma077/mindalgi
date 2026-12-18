@@ -40,6 +40,7 @@ DEFAULTS: dict[str, Any] = {
         "ai_disclosure_default": True,
         "timezone": "UTC",
         "fallback_posting_hours": [12, 19],  # used only until real account data exists
+        "media_transfer": "pull",          # TikTok pulls the video from a signed link (falls back to file upload)
     },
     # ---- platform settings (admin only; shared by every workspace)
     "tiktok_platform": {

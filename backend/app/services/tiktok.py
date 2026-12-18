@@ -15,6 +15,7 @@ import base64
 import hashlib
 import secrets
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 
 import httpx
@@ -24,6 +25,7 @@ from ..config import get_settings
 from .app_settings import get_setting
 from ..models import AccountSnapshot, OAuthState, TikTokAccount, utcnow
 from ..security import audit, decrypt, encrypt, get_secret
+from . import media, pull_links
 
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
 API = "https://open.tiktokapis.com/v2"
@@ -31,6 +33,8 @@ SCOPES = ["user.info.basic", "user.info.profile", "user.info.stats", "video.list
 USER_FIELDS = "open_id,union_id,avatar_url,display_name,username,follower_count,following_count,likes_count,video_count"
 VIDEO_FIELDS = "id,title,create_time,cover_image_url,share_url,view_count,like_count,comment_count,share_count,duration"
 MIN_CHUNK, MAX_CHUNK = 5 * 1024 * 1024, 64 * 1024 * 1024
+# Init errors meaning TikTok won't pull from our URL (prefix not verified for pull_by_url): fall back to FILE_UPLOAD.
+PULL_FALLBACK_CODES = {"url_ownership_unverified"}
 
 
 class TikTokError(Exception):
@@ -274,7 +278,15 @@ def upload_video(db: Session, *, path: str, caption: str, mode: str, privacy_lev
         data = f.read()
     size = len(data)
     chunk, count = _chunk_plan(size)
-    source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}
+    file_source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}
+    # TikTok's guidelines: a video already on our server is pulled by TikTok from a URL under our verified prefix,
+    # not uploaded. FILE_UPLOAD stays as the fallback (and for an admin who sets publishing.media_transfer="file").
+    source = file_source
+    if (get_setting(db, "publishing") or {}).get("media_transfer", "pull") == "pull":
+        try:
+            source = {"source": "PULL_FROM_URL", "video_url": pull_links.url_for(media.rel(Path(path)))}
+        except ValueError:
+            pass  # not a file in the media store (nothing a link could serve): upload it
     if mode == "direct":
         info = creator_info(db, acc)
         opts = info.get("privacy_level_options") or []
@@ -294,10 +306,23 @@ def upload_video(db: Session, *, path: str, caption: str, mode: str, privacy_lev
                               "brand_content_toggle": brand_content, "brand_organic_toggle": brand_organic,
                               "is_aigc": is_aigc},
                 "source_info": source}
-        init = _call(db, acc, "POST", "/post/publish/video/init/", json=body)
+        init_path = "/post/publish/video/init/"
     else:
-        init = _call(db, acc, "POST", "/post/publish/inbox/video/init/", json={"source_info": source})
-    upload_url, publish_id = init["upload_url"], init["publish_id"]
+        body, init_path = {"source_info": source}, "/post/publish/inbox/video/init/"
+    try:
+        init = _call(db, acc, "POST", init_path, json=body)
+    except TikTokError as e:
+        if source["source"] != "PULL_FROM_URL" or e.code not in PULL_FALLBACK_CODES:
+            raise
+        body["source_info"] = source = file_source  # URL prefix not verified (yet): upload the file instead
+        init = _call(db, acc, "POST", init_path, json=body)
+    publish_id = init["publish_id"]
+    if source["source"] == "PULL_FROM_URL":
+        audit(db, "tiktok.upload", "tiktok", publish_id, {"mode": mode, "privacy": privacy_level, "bytes": size,
+                                                          "transfer": "pull"}, actor="system")
+        db.commit()
+        return publish_id
+    upload_url = init["upload_url"]
     for i in range(count):
         start = i * chunk
         end = size - 1 if i == count - 1 else start + chunk - 1
@@ -306,7 +331,8 @@ def upload_video(db: Session, *, path: str, caption: str, mode: str, privacy_lev
             "Content-Type": "video/mp4", "Content-Length": str(len(part)), "Content-Range": f"bytes {start}-{end}/{size}"})
         if r.status_code not in (200, 201, 206):
             raise TikTokError(f"Chunk {i + 1}/{count} upload failed: HTTP {r.status_code}", retryable=r.status_code >= 500)
-    audit(db, "tiktok.upload", "tiktok", publish_id, {"mode": mode, "privacy": privacy_level, "bytes": size}, actor="system")
+    audit(db, "tiktok.upload", "tiktok", publish_id, {"mode": mode, "privacy": privacy_level, "bytes": size,
+                                                      "transfer": "file"}, actor="system")
     db.commit()
     return publish_id
 
