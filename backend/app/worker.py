@@ -175,6 +175,16 @@ def _tick_workspace(db, ws) -> None:
             enqueue(db, "publish", {"publication_id": p.id}, max_attempts=1)  # retries handled in publishing
     for p in db.query(Publication).filter_by(status="processing").all():
         publishing.poll(db, p)
+    from .modules.series import service as series
+
+    for s in series.due(db):  # next episode of each series, a few hours before its post time
+        planned = series.next_post_time(s, s.next_run_at)
+        try:
+            series.start_episode(db, s, planned_for=planned)
+        except Exception as e:  # noqa: BLE001 - e.g. AI writing off, or the plan's job limit; try the next slot
+            s.last_error = str(e)[:400]
+        series.plan_next(s, (planned or utcnow()))  # never re-queue the same slot
+        db.commit()
     now = time.time()
     if now - _last.get(f"analytics:{ws}", 0) > 6 * 3600:
         _last[f"analytics:{ws}"] = now

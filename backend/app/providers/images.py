@@ -28,6 +28,30 @@ PALETTES = {
     "ultra-realistic cinematic storytelling": [(8, 10, 14), (40, 60, 80), (255, 170, 90)],
 }
 
+# Series art styles (modules/series/catalog.ART_STYLES "local"): colours for the free backgrounds in each look
+SERIES_PALETTES = {
+    "epic": [(18, 12, 6), (122, 84, 34), (233, 194, 122)],
+    "playful": [(20, 40, 110), (255, 79, 163), (255, 216, 74)],
+    "warm": [(30, 16, 8), (138, 75, 29), (231, 183, 122)],
+    "dark": [(8, 10, 7), (61, 74, 44), (163, 160, 122)],
+    "cinematic": [(11, 14, 19), (60, 77, 95), (255, 174, 92)],
+    "wonder": [(27, 15, 61), (124, 92, 255), (255, 180, 220)],
+    "retro": [(26, 26, 26), (194, 59, 34), (243, 227, 181)],
+    "soft": [(23, 58, 44), (105, 179, 140), (255, 233, 176)],
+    "fantasy": [(5, 10, 24), (18, 59, 90), (95, 208, 214)],
+}
+
+
+def _palette(style: str):
+    if style in PALETTES:
+        return PALETTES[style]
+    from ..modules.series.catalog import ART_STYLES  # a series passes its art style's prompt as the style
+
+    for a in ART_STYLES.values():
+        if style and style.startswith(a["prompt"][:40]):
+            return SERIES_PALETTES.get(a["local"], PALETTES["dark atmospheric mysteries"])
+    return PALETTES["dark atmospheric mysteries"]
+
 
 class ImageProviderError(Exception):
     pass
@@ -37,7 +61,7 @@ def local_image(prompt: str, style: str, width: int = 1080, height: int = 1920) 
     """Deterministic, original procedural art: light source, haze, orbs, grain. Clearly a placeholder."""
     seed = int(hashlib.sha256(prompt.encode()).hexdigest()[:8], 16)
     rng = np.random.default_rng(seed)
-    base, mid, accent = PALETTES.get(style, PALETTES["dark atmospheric mysteries"])
+    base, mid, accent = _palette(style)
     y = np.linspace(0, 1, height)[:, None]
     x = np.linspace(0, 1, width)[None, :]
     img = np.zeros((height, width, 3), dtype=np.float32)

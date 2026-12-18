@@ -25,9 +25,9 @@ class Module:
 
 
 def all_modules() -> list[Module]:
-    from . import clipping
+    from . import clipping, series
 
-    return [clipping.manifest()]
+    return [clipping.manifest(), series.manifest()]
 
 
 def job_handler(kind: str) -> Callable | None:

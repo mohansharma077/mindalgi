@@ -629,3 +629,4 @@ class WorkspaceSetting(TenantMixin, Base):
 # Product modules keep their own tables; importing them here registers them with the shared metadata
 # and keeps `from app.models import ClipProject` working.
 from .modules.clipping.models import Clip, ClipProject  # noqa: E402,F401
+from .modules.series.models import Series  # noqa: E402,F401

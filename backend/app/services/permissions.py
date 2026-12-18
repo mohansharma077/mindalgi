@@ -100,6 +100,7 @@ FEATURE_ROUTES: list[tuple[str, str, str]] = [
     (r".*", r"^/api/clipping/projects/\{pid\}/live/", "clipping_live"),
     (r"^(POST|PUT|PATCH|DELETE)$", r"^/api/clipping/brand", "clipping_brand"),
     (r".*", r"^/api/clipping/", "clipping"),
+    (r".*", r"^/api/series", "ai_video"),
     (r".*", r"^/api/(tiktok|publications|calendar)", "publishing"),
     (r".*", r"^/api/(analytics|strategy)", "analytics"),
     (r".*", r"^/api/comments", "community"),

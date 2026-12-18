@@ -14,6 +14,14 @@ export class ApiError extends Error {
 
 const token = () => (typeof window !== "undefined" ? localStorage.getItem("vm_token") : null);
 
+/** Fetch a binary response (e.g. an audio preview) with the session token; returns an object URL. */
+export async function apiBlobUrl(path: string): Promise<string> {
+  const t = token();
+  const res = await fetch(path, { headers: t ? { Authorization: `Bearer ${t}` } : {}, credentials: "same-origin" });
+  if (!res.ok) throw new ApiError(res.status, "Couldn't load the preview");
+  return URL.createObjectURL(await res.blob());
+}
+
 export async function api<T = any>(path: string, opts: { method?: string; body?: any; form?: FormData } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const t = token();

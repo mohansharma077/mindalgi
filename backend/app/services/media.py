@@ -159,7 +159,8 @@ def provider_matrix(db: Session) -> dict:
 def scene_image(db: Session, *, prompt: str, style: str, script_id: int | None, scene_index: int | None,
                 video_id: int | None = None, confirmed: bool = True, force_provider: str | None = None) -> Asset:
     provider = force_provider or resolve_provider(db, "image")
-    h = _hash("image", provider, prompt)
+    # free backgrounds take their colours from the style, so the style is part of their cache key
+    h = _hash("image", provider, prompt) if provider != "local" else _hash("image", "local", prompt, style or "")
     cached = db.query(Asset).filter_by(prompt_hash=h, kind="image").first()
     if cached and abs_path(cached.path).exists():
         return cached

@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import {
   AlertTriangle, BarChart3, Bell, Brain, CalendarClock, ChevronDown, Clapperboard, Coins, Compass, CreditCard, Film,
-  FolderOpen, LayoutDashboard, Lightbulb, LogOut, Menu, PenLine, Scissors, Settings, Shield, Sparkles, Users, Wand2, X,
+  FolderOpen, LayoutDashboard, Lightbulb, LogOut, Menu, PenLine, Repeat, Scissors, Settings, Shield, Sparkles, Users, Wand2, X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -19,6 +19,7 @@ const NAV = [
   { href: "/ideas", label: "Viral Ideas", icon: Lightbulb },
   { href: "/scripts", label: "Script Studio", icon: PenLine },
   { href: "/video-studio", label: "AI Video Studio", icon: Sparkles },
+  { href: "/series", label: "Series", icon: Repeat },
   { href: "/animation", label: "Animation Studio", icon: Wand2 },
   { href: "/editor", label: "Video Editor", icon: Clapperboard },
   { href: "/clipping", label: "AI Video Clipper", icon: Scissors },

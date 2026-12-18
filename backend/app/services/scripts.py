@@ -42,9 +42,9 @@ def normalise_scenes(scenes: list[dict], style: str) -> tuple[list[dict], float]
     return out, round(t, 1)
 
 
-def _style_suffix(db: Session, style: str) -> str:
-    look = get_setting(db, "brand")["visual_language"]["look"]
-    return f"{style}, vertical 9:16 composition, {look} No text, no logos, no real people's likeness."
+def _style_suffix(db: Session, style: str, brand_look: bool = True) -> str:
+    look = (get_setting(db, "brand")["visual_language"]["look"] + " ") if brand_look else ""
+    return f"{style}, vertical 9:16 composition, {look}No text, no logos, no real people's likeness."
 
 
 def _offline_script(db: Session, idea: Idea) -> dict:
@@ -101,7 +101,9 @@ Hook idea: {hook}
 Storyline: {storyline}
 Payoff: {payoff}
 Visual style: {style}
-Target duration: {duration}s (allowed 15-90)
+Target duration: {duration}s (allowed 15-90). The voiceover is read at about 2.5 words per second, so write
+{words_lo}-{words_hi} narration words in total across all scenes. Stay inside this word budget: a longer script makes a
+longer video than the creator asked for.
 Approach: {approach}
 Lessons from this account's performance: {lessons}
 
@@ -117,7 +119,8 @@ Use 6-10 scenes."""
 
 
 def generate_script(db: Session, idea: Idea, *, approach: dict | None = None, duration: int | None = None,
-                    confirmed: bool = False) -> Script:
+                    confirmed: bool = False, brand_look: bool = True) -> Script:
+    """brand_look=False keeps the studio's own look out of image prompts (a Series has its own art style)."""
     style = (approach or {}).get("visual_style") or idea.visual_style or "ultra-realistic cinematic storytelling"
     if llm.available(db):
         brand = get_setting(db, "brand")
@@ -136,11 +139,13 @@ def generate_script(db: Session, idea: Idea, *, approach: dict | None = None, du
             db, system=SCRIPT_SYSTEM.format(brand=brand["positioning"], voice=brand["voice"]),
             prompt=SCRIPT_PROMPT.format(title=idea.title, concept=idea.concept, hook=idea.hook, storyline=idea.storyline,
                                         payoff=idea.payoff, style=style, duration=duration or idea.est_duration_s,
+                                        words_lo=int((duration or idea.est_duration_s or 35) * 2.2),
+                                        words_hi=int((duration or idea.est_duration_s or 35) * 2.6),
                                         approach=approach or "best judgement",
                                         lessons=lesson_text),
             tier="premium", max_tokens=8000, operation="script_generation", confirmed=confirmed, idea_id=idea.id)
         data, by = res.data, res.model
-        suffix = _style_suffix(db, style)
+        suffix = _style_suffix(db, style, brand_look)
         for sc in data.get("scenes", []):
             if sc.get("visual_prompt") and "9:16" not in sc["visual_prompt"]:
                 sc["visual_prompt"] += f" {suffix}"

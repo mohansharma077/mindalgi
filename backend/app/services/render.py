@@ -4,6 +4,7 @@ Output: 1080x1920, H.264 (High, yuv420p), AAC 48 kHz, configurable fps, +faststa
 """
 from __future__ import annotations
 
+import math
 import re
 import shutil
 import uuid
@@ -21,6 +22,7 @@ from .app_settings import get_setting
 W, H = 1080, 1920
 SR = 48000
 
+SHOT_SLACK_S = 0.25  # see render_video: spare frames per shot so crossfade rounding can't end the picture early
 EDIT_STYLES = {
     "cinematic": {"label": "Cinematic (slow push-ins, film grain, teal/violet grade)", "zoom": 0.12, "xfade": 0.45,
                   "grade": "eq=contrast=1.07:saturation=0.86:brightness=-0.015,colorbalance=rs=-0.03:bs=0.05:rh=0.04:bh=-0.03,vignette=PI/5,noise=alls=4:allf=t+u",
@@ -88,10 +90,17 @@ def estimate_word_times(text: str, start: float, dur: float) -> list[dict]:
 
 
 def build_ass(scene_words: list[list[dict]], scenes: list[dict], style: dict,
-              top_ranges: list[tuple[float, float]] | None = None, graphic_scenes: set[int] | None = None) -> str:
+              top_ranges: list[tuple[float, float]] | None = None, graphic_scenes: set[int] | None = None,
+              cap: dict | None = None) -> str:
+    """cap: a caption style (modules/series/catalog.CAPTION_STYLES); without one, the edit style's captions."""
     top_ranges = top_ranges or []
     graphic_scenes = graphic_scenes or set()
     f, size, accent = style["caption_font"], style["caption_size"], style["accent"]
+    colour, outline, shadow, per_group, upper, highlight = "&H00FFFFFF", 6, 3, 3, True, "colour"
+    if cap:
+        f, size, accent = cap["font"], cap["size"], cap["accent"]
+        colour, outline, shadow, per_group = cap["colour"], cap["outline"], cap["shadow"], cap["words"]
+        upper, highlight = cap["upper"], cap["highlight"]
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -101,9 +110,9 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{f},{size},&H00FFFFFF,&H00FFFFFF,&H00101010,&H96000000,-1,0,0,0,100,100,0,0,1,6,3,2,90,90,600,1
+Style: Cap,{f},{size},{colour},&H00FFFFFF,&H00101010,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},{shadow},2,90,90,600,1
 Style: Hook,{f},{int(size*1.05)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,1,6,2,8,90,90,300,1
-Style: CapTop,{f},{int(size*0.9)},&H00FFFFFF,&H00FFFFFF,&H00101010,&H96000000,-1,0,0,0,100,100,0,0,1,6,3,8,90,90,200,1
+Style: CapTop,{f},{int(size*0.9)},{colour},&H00FFFFFF,&H00101010,&H96000000,-1,0,0,0,100,100,0,0,1,{outline},{shadow},8,90,90,200,1
 Style: Question,Georgia,{int(size*0.95)},&H00F5F1E8,&H00FFFFFF,&H00000000,&H00000000,0,-1,0,0,100,100,0,0,1,0,0,5,110,110,0,1
 
 [Events]
@@ -122,22 +131,30 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         groups, cur = [], []
         for w in words:
             cur.append(w)
-            if len(cur) == 3 or re.search(r"[.!?,]$", w["word"]):
+            if len(cur) == per_group or re.search(r"[.!?,]$", w["word"]):
                 groups.append(cur)
                 cur = []
         if cur:
             groups.append(cur)
         for g in groups:
+            st = "CapTop" if any(a <= g[0]["start"] < b for a, b in top_ranges) else "Cap"
+            words_txt = [(_ass_escape(x["word"]).upper() if upper else _ass_escape(x["word"])) for x in g]
+            if highlight == "none":  # the whole group at once, gently faded in
+                lines.append(f"Dialogue: 0,{_ass_time(g[0]['start'])},{_ass_time(g[-1]['end'])},{st},,0,0,0,,"
+                             f"{{\\fad(80,0)}}{' '.join(words_txt)}")
+                continue
             for i, w in enumerate(g):
                 end = g[i + 1]["start"] if i + 1 < len(g) else w["end"]
                 parts = []
-                for j, x in enumerate(g):
-                    word = _ass_escape(x["word"]).upper()
-                    if j == i:
-                        parts.append(f"{{\\c{accent}\\fscx112\\fscy112\\t(0,90,\\fscx100\\fscy100)}}{word}{{\\r}}")
-                    else:
+                for j, word in enumerate(words_txt):
+                    if j != i:
                         parts.append(word)
-                st = "CapTop" if any(a <= w["start"] < b for a, b in top_ranges) else "Cap"
+                    elif highlight == "box":  # karaoke: the spoken word sits on a coloured block
+                        parts.append(f"{{\\c&H00FFFFFF&\\3c{accent}\\bord16\\shad0}}{word}{{\\r}}")
+                    elif highlight == "pop":
+                        parts.append(f"{{\\fscx125\\fscy125\\t(0,120,\\fscx100\\fscy100)}}{word}{{\\r}}")
+                    else:
+                        parts.append(f"{{\\c{accent}\\fscx112\\fscy112\\t(0,90,\\fscx100\\fscy100)}}{word}{{\\r}}")
                 lines.append(f"Dialogue: 0,{_ass_time(w['start'])},{_ass_time(end)},{st},,0,0,0,,{' '.join(parts)}")
     return head + "\n".join(lines) + "\n"
 
@@ -201,7 +218,8 @@ def _shot_timeline(scenes: list[dict], shots: list[dict]) -> list[dict]:
 
 def render_video(db: Session, video: Video, *, animate: str = "none", music_asset_id: int | None = None,
                  voice_style: str = "calm_narrator_m", confirmed: bool = True, progress=lambda m: None,
-                 video_mode: str | None = None) -> Video:
+                 video_mode: str | None = None, caption_style: str | None = None, music_mood: str | None = None,
+                 glitch: bool = False) -> Video:
     from . import storyboard as sbs
     from .motion_graphics import render_graphic
 
@@ -278,7 +296,10 @@ def render_video(db: Session, video: Video, *, animate: str = "none", music_asse
         tname, tdur = XFADE.get(nxt, ("fade", None))
         tdur = tdur or style["xfade"]
         overlap = tdur if j + 1 < len(shots) else 0
-        clip_len = sh["duration"] + overlap
+        # spare frames at the end of every shot: lengths are rounded to whole frames, and without slack the rounding
+        # adds up along the crossfade chain until one crossfade runs past its first input and the picture stops
+        # early. The crossfade drops the spare frames; the final encode is cut to the narration with -t.
+        clip_len = sh["duration"] + overlap + SHOT_SLACK_S
         sh["_xfade"] = (tname, tdur)
         produced = None
         if sh["method"] == "motion_graphic" and sh.get("graphic"):
@@ -318,7 +339,7 @@ def render_video(db: Session, video: Video, *, animate: str = "none", music_asse
                                             script_id=script.id, scene_index=sh["scene_index"], video_id=video.id, confirmed=confirmed)
                     total_cost += img.cost_usd if img.provider != "local" else 0
                 placeholder |= img.is_placeholder
-                n = max(2, int(round(clip_len * fps)))
+                n = max(2, math.ceil(clip_len * fps))
                 cam = sh.get("camera") or "push_in"
                 rot = ""
                 if cam in ("orbit", "dolly_3d"):
@@ -340,8 +361,16 @@ def render_video(db: Session, video: Video, *, animate: str = "none", music_asse
         vf.append(f"[{last}][v{j}]xfade=transition={tname}:duration={tdur:.3f}:offset={offset:.3f}[x{j}]")
         last = f"x{j}"
     # 4) captions + grade
-    (work / "captions.ass").write_text(build_ass(word_sets, scenes, style, top_ranges, graphic_scenes), encoding="utf-8")
-    vf.append(f"[{last}]{style['grade']},ass=captions.ass,format=yuv420p[vout]")
+    from ..modules.series.catalog import CAPTION_STYLES
+
+    cap = CAPTION_STYLES.get(caption_style or "")
+    (work / "captions.ass").write_text(build_ass(word_sets, scenes, style, top_ranges, graphic_scenes, cap),
+                                       encoding="utf-8")
+    fx = ""
+    if glitch:  # brief chromatic split + static every few seconds (the captions stay clean on top)
+        on = "between(mod(t,2.9),0,0.14)+between(mod(t,7.3),0,0.09)"
+        fx = (f",rgbashift=rh=-10:bh=10:rv=4:enable='{on}',noise=alls=28:allf=t:enable='{on}'")
+    vf.append(f"[{last}]{style['grade']}{fx},ass=captions.ass,format=yuv420p[vout]")
     edit_profile = {"mode": mode, "shots": len(shots), "avg_shot_s": round(total / max(1, len(shots)), 2),
                     "methods": methods_used, "ai_video_seconds": round(ai_seconds, 1),
                     "transitions": sorted({sh["transition_in"] for sh in shots}), "storyboard_version": sb.get("version"),
@@ -366,9 +395,9 @@ def render_video(db: Session, video: Video, *, animate: str = "none", music_asse
         music[-fade:] *= np.linspace(1, 0, fade)
         log.append(f"music: library asset {m_asset.id} ({m_asset.license})")
     else:
-        mood = "tense" if "myster" in (script.visual_style or "") else "dark"
+        mood = music_mood or ("tense" if "myster" in (script.visual_style or "") else "dark")
         music = audio_synth.ambient_bed(n_total / SR, mood=mood, seed=script.id)[:n_total].astype(np.float32)
-        log.append("music: procedurally generated original bed")
+        log.append(f"music: procedurally generated original bed ({mood})")
     env = np.sqrt(np.convolve(voice_track ** 2, np.ones(2400) / 2400, mode="same"))
     duck = 1 - 0.65 * np.clip(env / 0.05, 0, 1)
     vol = float(rs.get("music_volume", 0.12))
@@ -420,6 +449,16 @@ def render_video(db: Session, video: Video, *, animate: str = "none", music_asse
     return video
 
 
+def _picture_seconds(path: Path) -> float | None:
+    """How long the video stream really runs (stream copy, no decode)."""
+    try:
+        err = media.run_ffmpeg(["-i", str(path), "-map", "0:v:0", "-c", "copy", "-f", "null", "-"])
+    except media.MediaError:
+        return None
+    t = re.findall(r"time=(\d+):(\d+):([\d.]+)", err)
+    return int(t[-1][0]) * 3600 + int(t[-1][1]) * 60 + float(t[-1][2]) if t else None
+
+
 def validate(path: Path, size_wh: tuple[int, int] = (1080, 1920)) -> dict:
     """Probe the output with ffmpeg and check it meets TikTok-friendly specs."""
     info = ""
@@ -439,5 +478,7 @@ def validate(path: Path, size_wh: tuple[int, int] = (1080, 1920)) -> dict:
     checks["duration_3_to_600s"] = bool(duration and 3 <= duration <= 600)
     size = path.stat().st_size
     checks["size_under_287mb"] = size < 287 * 1024 * 1024
+    pic = _picture_seconds(path)
+    checks["picture_lasts_whole_video"] = bool(duration and pic is not None and pic >= duration - 0.5)
     return {"ok": all(checks.values()), "checks": checks, "duration": duration,
             "fps": float(vid.group(4)) if vid else None, "size_bytes": size, "checked_at": utcnow().isoformat()}
