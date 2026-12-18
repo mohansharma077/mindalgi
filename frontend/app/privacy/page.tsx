@@ -35,7 +35,7 @@ export default function Privacy() {
       <h2>Who we share it with</h2>
       <p>Only the services needed to do what you ask, and only the data each one needs:</p>
       <ul>
-        <li><b>AI providers</b> (Anthropic, and any of OpenAI, Replicate, Runway, fal.ai or ElevenLabs that the studio is set up to use) receive the prompts, text and media needed to generate your content.</li>
+        <li><b>AI providers</b> (Anthropic, and any of OpenAI, Replicate, Cloudflare Workers AI, Runway, fal.ai or ElevenLabs that the studio is set up to use) receive the prompts, text and media needed to generate your content.</li>
         <li><b>TikTok</b> receives the videos and captions you choose to publish, through its official API.</li>
         <li><b>Stripe</b> processes payments.</li>
         <li><b>Our email provider</b> delivers account emails such as confirmation and password-reset links.</li>

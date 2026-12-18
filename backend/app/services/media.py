@@ -79,12 +79,17 @@ def resolve_provider(db: Session, kind: str) -> str:
     if pref in ("local", "kenburns"):
         return "local"
     allowed = [n for n in order if _provider_allowed(db, kind, n)]
+    extra = img_p.EXTRA_SETTINGS if kind == "image" else {}
+
+    def ready(name: str) -> bool:
+        return bool(get_secret(db, registry[name][0])) and all(get_secret(db, k) for k in extra.get(name, []))
+
     if pref == "auto" or pref not in allowed:
         for name in allowed:
-            if get_secret(db, registry[name][0]):
+            if ready(name):
                 return name
         return "local"
-    if get_secret(db, registry[pref][0]):
+    if ready(pref):
         return pref
     return "local"
 
@@ -164,6 +169,18 @@ def scene_image(db: Session, *, prompt: str, style: str, script_id: int | None, 
     cached = db.query(Asset).filter_by(prompt_hash=h, kind="image").first()
     if cached and abs_path(cached.path).exists():
         return cached
+    if provider in img_p.FALLBACK_TO_LOCAL:
+        try:
+            return _provider_image(db, provider, h, prompt=prompt, style=style, script_id=script_id,
+                                   scene_index=scene_index, video_id=video_id, confirmed=confirmed)
+        except MediaError:
+            # e.g. the free daily allowance is used up: this scene gets the free local background instead,
+            # cached under the local key so tomorrow's renders try the provider again
+            provider = "local"
+            h = _hash("image", "local", prompt, style or "")
+            cached = db.query(Asset).filter_by(prompt_hash=h, kind="image").first()
+            if cached and abs_path(cached.path).exists():
+                return cached
     if provider == "local":
         data = img_p.local_image(prompt, style)
         p = _store(data, "images", "png")
@@ -171,22 +188,32 @@ def scene_image(db: Session, *, prompt: str, style: str, script_id: int | None, 
                   license="original (generated locally)", is_placeholder=True, script_id=script_id,
                   scene_index=scene_index, meta={"style": style})
     else:
-        key_name, fn, price_key = img_p.PROVIDERS[provider]
-        est = costs.estimate_media(price_key, 1)
-        costs.guard(db, est, f"image via {provider}", confirmed=confirmed, video_id=video_id, price_key=price_key)
-        try:
-            data = fn(prompt, get_secret(db, key_name))
-        except Exception as e:
-            costs.record(db, provider=provider, operation="image", cost_usd=0, unit_type="image", success=False,
-                         error=str(e)[:500], script_id=script_id, video_id=video_id)
-            raise MediaError(str(e)) from e
-        costs.record(db, provider=provider, model=price_key, operation="image", cost_usd=est, output_units=1,
-                     unit_type="image", script_id=script_id, video_id=video_id)
-        p = _store(data, "images", "png")
-        a = Asset(kind="image", provider=provider, prompt=prompt, prompt_hash=h, path=rel(p), cost_usd=est,
-                  license=f"{provider} generated (see provider terms)",
-                  license_notes="Commercial use permitted under provider terms at time of writing; verify for your plan.",
-                  script_id=script_id, scene_index=scene_index, meta={"style": style})
+        return _provider_image(db, provider, h, prompt=prompt, style=style, script_id=script_id,
+                               scene_index=scene_index, video_id=video_id, confirmed=confirmed)
+    db.add(a)
+    db.commit()
+    return a
+
+
+def _provider_image(db: Session, provider: str, h: str, *, prompt: str, style: str, script_id, scene_index,
+                    video_id, confirmed: bool) -> Asset:
+    key_name, fn, price_key = img_p.PROVIDERS[provider]
+    est = costs.estimate_media(price_key, 1)
+    costs.guard(db, est, f"image via {provider}", confirmed=confirmed, video_id=video_id, price_key=price_key)
+    extra = [get_secret(db, k) for k in img_p.EXTRA_SETTINGS.get(provider, [])]
+    try:
+        data = fn(prompt, get_secret(db, key_name), *extra)
+    except Exception as e:
+        costs.record(db, provider=provider, operation="image", cost_usd=0, unit_type="image", success=False,
+                     error=str(e)[:500], script_id=script_id, video_id=video_id)
+        raise MediaError(str(e)) from e
+    costs.record(db, provider=provider, model=price_key, operation="image", cost_usd=est, output_units=1,
+                 unit_type="image", script_id=script_id, video_id=video_id)
+    p = _store(data, "images", "png")
+    a = Asset(kind="image", provider=provider, prompt=prompt, prompt_hash=h, path=rel(p), cost_usd=est,
+              license=f"{provider} generated (see provider terms)",
+              license_notes="Commercial use permitted under provider terms at time of writing; verify for your plan.",
+              script_id=script_id, scene_index=scene_index, meta={"style": style})
     db.add(a)
     db.commit()
     return a

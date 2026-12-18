@@ -1,6 +1,8 @@
 """Text-to-image providers. All return PNG/JPEG bytes. Swap freely via Settings > Media providers.
 
 local      : procedural cinematic background generated on your machine (free, original, PLACEHOLDER quality)
+cloudflare : FLUX.1 schnell on Cloudflare Workers AI (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID); free daily
+             allowance, square output cropped to 9:16
 openai     : gpt-image-1 (OPENAI_API_KEY)
 replicate  : FLUX schnell (REPLICATE_API_TOKEN)
 fal        : FLUX schnell (FAL_KEY)
@@ -140,9 +142,51 @@ def fal_image(prompt: str, key: str) -> bytes:
     return httpx.get(r.json()["images"][0]["url"], timeout=120).content
 
 
+CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+
+
+def to_portrait(data: bytes, width: int = 1080, height: int = 1920) -> bytes:
+    """Centre-crop any image to 9:16 and resize to the video frame (PNG)."""
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    w, h = im.size
+    if w / h > width / height:
+        cw = int(round(h * width / height))
+        im = im.crop(((w - cw) // 2, 0, (w - cw) // 2 + cw, h))
+    else:
+        ch = int(round(w * height / width))
+        im = im.crop((0, (h - ch) // 2, w, (h - ch) // 2 + ch))
+    buf = io.BytesIO()
+    im.resize((width, height), Image.LANCZOS).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def cloudflare_raw(prompt: str, key: str, account_id: str | None, steps: int = 6) -> bytes:
+    """One square FLUX.1 schnell image (JPEG bytes) from Cloudflare Workers AI."""
+    if not account_id:
+        raise ImageProviderError("Cloudflare account ID is not set (Admin → Integrations)")
+    r = httpx.post(f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{CF_MODEL}", timeout=120,
+                   headers={"Authorization": f"Bearer {key}"}, json={"prompt": prompt[:2048], "steps": min(8, steps)})
+    body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    if r.status_code != 200 or not (body.get("result") or {}).get("image"):
+        errs = "; ".join(str(e.get("message", e)) for e in body.get("errors", [])) or r.text[:300]
+        raise ImageProviderError(f"Cloudflare Workers AI {r.status_code}: {errs}")
+    return base64.b64decode(body["result"]["image"])
+
+
+def cloudflare_image(prompt: str, key: str, account_id: str | None = None) -> bytes:
+    # The model makes square images, so ask for the subject in the middle: the sides are cropped to 9:16.
+    return to_portrait(cloudflare_raw(f"{prompt}. Main subject centred in the middle third of the frame.", key,
+                                      account_id))
+
+
 PROVIDERS = {
+    "cloudflare": ("CLOUDFLARE_API_TOKEN", cloudflare_image, "cloudflare:flux-schnell"),
     "openai": ("OPENAI_API_KEY", openai_image, "openai:gpt-image-1"),
     "replicate": ("REPLICATE_API_TOKEN", replicate_image, "replicate:flux-schnell"),
     "fal": ("FAL_KEY", fal_image, "fal:flux-schnell"),
 }
-AUTO_ORDER = ["fal", "replicate", "openai"]  # cheapest first
+AUTO_ORDER = ["cloudflare", "fal", "replicate", "openai"]  # cheapest first (Cloudflare: free daily allowance)
+# Settings a provider needs besides its key, passed to it as extra arguments
+EXTRA_SETTINGS = {"cloudflare": ["CLOUDFLARE_ACCOUNT_ID"]}
+# Providers whose failure (e.g. the free daily allowance is used up) falls back to the free local background
+FALLBACK_TO_LOCAL = {"cloudflare"}

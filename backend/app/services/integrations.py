@@ -65,6 +65,18 @@ def _replicate(db):
     return f"Token accepted (account {r.json().get('username', '?')})"
 
 
+def _cloudflare_ai(db):
+    token = _need(db, "CLOUDFLARE_API_TOKEN")
+    r = _http("GET", "https://api.cloudflare.com/client/v4/user/tokens/verify", headers={"Authorization": f"Bearer {token}"})
+    _ok_or_raise(r, "Cloudflare")
+    acct = _need(db, "CLOUDFLARE_ACCOUNT_ID")
+    # lists models (free, changes nothing): proves the token can use Workers AI on this account
+    r = _http("GET", f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/models/search",
+              params={"search": "flux-1-schnell", "per_page": 1}, headers={"Authorization": f"Bearer {token}"})
+    _ok_or_raise(r, "Cloudflare Workers AI")
+    return "Token accepted and Workers AI is reachable on this account (no images were made)"
+
+
 def _runway(db):
     r = _http("GET", "https://api.dev.runwayml.com/v1/organization",
               headers={"Authorization": f"Bearer {_need(db, 'RUNWAYML_API_SECRET')}", "X-Runway-Version": "2024-11-06"})
@@ -128,7 +140,8 @@ def _smtp(db):
         raise RuntimeError(str(e)) from e
 
 
-CHECKS = {"anthropic": _anthropic, "openai": _openai, "replicate": _replicate, "runway": _runway,
+CHECKS = {"anthropic": _anthropic, "openai": _openai, "replicate": _replicate, "cloudflare_ai": _cloudflare_ai,
+          "runway": _runway,
           "elevenlabs": _elevenlabs, "youtube": _youtube, "newsapi": _newsapi, "tiktok": _tiktok,
           "stripe": _stripe, "smtp": _smtp}
 

@@ -25,6 +25,9 @@ LLM_PRICES: dict[str, tuple[float, float]] = {
 # Media unit prices (ESTIMATES - check provider pricing pages; you can override in code).
 MEDIA_PRICES: dict[str, dict] = {
     "openai:gpt-image-1": {"unit": "image", "usd": 0.063, "note": "medium quality 1024x1536, estimate"},
+    "cloudflare:flux-schnell": {"unit": "image", "usd": 0.0,
+                                "note": "free daily allowance (refused, not billed, on the Workers Free plan; "
+                                        "about $0.001 per image beyond it on Workers Paid)"},
     "replicate:flux-schnell": {"unit": "image", "usd": 0.003, "note": "estimate"},
     "replicate:flux-dev": {"unit": "image", "usd": 0.025, "note": "estimate"},
     "fal:flux-schnell": {"unit": "image", "usd": 0.006, "note": "estimate (~2MP portrait)"},

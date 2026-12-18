@@ -66,7 +66,7 @@ export default function VideoStudio() {
       </div>
       {prov && (prov.image.selected === "local" || prov.video.selected === "local") && <div className="mt-4"><Notice tone="warn">
         {prov.video.selected === "local" ? "No AI video provider is configured, so live-action shots use camera moves over keyframes. Add a Runway (cheapest, $0.05/s image→video) or fal.ai key in Settings → Credentials for real generated footage. " : ""}
-        {prov.image.selected === "local" ? "Keyframes use the free local generator (atmospheric placeholder art). Add a fal.ai, Replicate or OpenAI key for real images." : ""}</Notice></div>}
+        {prov.image.selected === "local" ? "Keyframes use the free local generator (atmospheric placeholder art). Add Cloudflare Workers AI (free daily allowance), fal.ai, Replicate or OpenAI in Admin → Integrations for real images." : ""}</Notice></div>}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_340px]">
         <Card title="Prompt playground">

@@ -2,8 +2,7 @@
 
 import clsx from "clsx";
 import {
-  ArrowLeft, ArrowRight, Atom, BookOpen, Brain, CalendarClock, Check, Heart, Landmark, Loader2, Moon, Music, Pause, Play,
-  Plus, Scroll, Search, Sparkles, Trash2, Wand2, Zap,
+  ArrowLeft, ArrowRight, CalendarClock, Check, Loader2, Music, Pause, Play, Plus, Sparkles, Trash2,
 } from "lucide-react";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import ScheduleModal from "@/components/ScheduleModal";
@@ -12,7 +11,6 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, PageHeader, Sk
 import { api, apiBlobUrl, fmt, useData } from "@/lib/api";
 import { useQueryParam } from "@/lib/useQuery";
 
-const ICONS: Record<string, any> = { landmark: Landmark, zap: Zap, "book-open": BookOpen, search: Search, moon: Moon, brain: Brain, atom: Atom, scroll: Scroll, heart: Heart };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 // a colour mood per art style for the cards (real sample images appear on each episode once an image provider is set up)
 const ART_SWATCH: Record<string, string> = {
@@ -25,6 +23,10 @@ const ART_SWATCH: Record<string, string> = {
   dreamlike: "from-[#1b0f3d] via-[#7c5cff] to-[#ffb4dc]",
   ink_comic: "from-[#1a1a1a] via-[#c23b22] to-[#f3e3b5]",
   storybook_anime: "from-[#173a2c] via-[#69b38c] to-[#ffe9b0]",
+};
+const ART_ACCENT: Record<string, string> = {
+  epic_myth: "#e9c27a", bold_cartoon: "#ff4fa3", oil_painting: "#e7b77a", dark_comic: "#a3c27a", dark_fantasy: "#5fd0d6",
+  cinematic_real: "#ffae5c", dreamlike: "#9fc8ff", ink_comic: "#f3e3b5", storybook_anime: "#ffe9b0",
 };
 const assColour = (c: string) => { const h = c.slice(-6); return `#${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`; };
 const CAP_CSS: Record<string, { font: string; size: number; colour: string; accent: string; outline: number }> = {
@@ -75,9 +77,12 @@ function SeriesList() {
       <div className="flex justify-end"><Button variant="primary" onClick={() => go("new")}><Plus className="h-4 w-4" /> New series</Button></div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {data.map((s) => (
-          <button key={s.id} onClick={() => go(s.id)} className="text-left">
+          <button key={s.id} onClick={() => go(s.id)} className="group text-left">
             <Card className="h-full transition hover:border-violet/40">
-              <div className={clsx("mb-4 h-20 rounded-xl bg-gradient-to-br", ART_SWATCH[s.art_style] || "from-violet to-teal")} />
+              <div className="relative mb-4 h-28 overflow-hidden rounded-xl">
+                <img src={topicImg(catalogKey(s.niche))} alt="" loading="lazy" className="h-full w-full object-cover transition duration-[1400ms] motion-safe:group-hover:scale-[1.06]" />
+                <div className="absolute inset-0 bg-gradient-to-t from-panel/80 to-transparent" />
+              </div>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate font-semibold">{s.name}</div>
@@ -95,6 +100,8 @@ function SeriesList() {
     </div>
   );
 }
+
+const catalogKey = (niche: string) => (niche in TOPIC_ACCENT ? niche : "custom");
 
 function scheduleText(s: any) {
   const d: number[] = s.days || [];
@@ -140,6 +147,47 @@ function PlayButton({ k, preview, load }: { k: string; preview: ReturnType<typeo
 
 // ---------------------------------------------------------------- wizard
 const STEPS = ["Topic", "Art style", "Captions", "Narrator", "Music & effects", "Schedule", "Review"];
+
+// Each topic's own illustration (made with FLUX on Cloudflare Workers AI: backend/scripts/make_series_covers.py)
+// and accent colour, used for its glow and highlight.
+const TOPIC_ACCENT: Record<string, string> = {
+  history_people: "#f5b041", myths: "#ffd166", true_stories: "#2ee6d6", mysteries: "#7ee081", scary: "#ff9f1c",
+  stoic: "#ffb37a", science: "#b388ff", events: "#e9c46a", morals: "#ff8fab", custom: "#7c5cff",
+};
+const topicImg = (k: string) => `/series/topic-${k}.webp`;
+const artImg = (k: string) => `/series/art-${k}.webp`;
+
+function ImageChoice({ selected, onClick, img, accent, title, description, index = 0, compact = false }: {
+  selected: boolean; onClick: () => void; img: string; accent: string; title: string; description?: string; index?: number; compact?: boolean;
+}) {
+  return (
+    <div role="button" tabIndex={0} aria-pressed={selected} onClick={onClick} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onClick())}
+      style={{ ["--accent" as any]: accent, animationDelay: `${index * 45}ms` }}
+      className={clsx(
+        "group relative cursor-pointer overflow-hidden rounded-2xl border bg-panel2 outline-none transition duration-300 motion-safe:animate-[fade-in_.5s_ease-out_both]",
+        "focus-visible:ring-2 focus-visible:ring-[var(--accent)] motion-safe:hover:-translate-y-0.5",
+        selected ? "border-[var(--accent)] shadow-[0_0_0_1px_var(--accent),0_18px_50px_-18px_var(--accent)]" : "border-line hover:border-white/25 hover:shadow-[0_18px_45px_-22px_var(--accent)]",
+      )}>
+      <div className={clsx("relative overflow-hidden", compact ? "aspect-[16/10]" : "aspect-[16/9]")}>
+        <img src={img} alt="" loading="lazy" decoding="async" draggable={false}
+          className={clsx("h-full w-full object-cover transition duration-[1400ms] ease-out motion-safe:group-hover:scale-[1.07]", selected && "motion-safe:scale-[1.04]")} />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-panel2 via-panel2/10 to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/15 to-transparent opacity-0 group-hover:opacity-100 motion-safe:group-hover:animate-[sheen_1.1s_ease-out]" />
+        <span className={clsx("absolute right-2.5 top-2.5 grid h-6 w-6 place-items-center rounded-full text-ink shadow-lg transition duration-300",
+          selected ? "scale-100 opacity-100" : "scale-50 opacity-0")} style={{ background: "var(--accent)" }}>
+          <Check className="h-3.5 w-3.5" strokeWidth={3} />
+        </span>
+      </div>
+      <div className={clsx("relative", compact ? "px-3 pb-3 pt-1" : "-mt-3 px-4 pb-4")}>
+        <div className="flex items-center gap-2">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: "var(--accent)", boxShadow: "0 0 10px var(--accent)" }} />
+          <div className={clsx("font-semibold tracking-tight", compact ? "text-sm" : "text-[15px]")}>{title}</div>
+        </div>
+        {description && <div className="mt-1 text-xs leading-relaxed text-muted">{description}</div>}
+      </div>
+    </div>
+  );
+}
 
 function Choice({ selected, onClick, children, className }: { selected: boolean; onClick: () => void; children: ReactNode; className?: string }) {
   return (
@@ -230,22 +278,13 @@ function Wizard() {
       <Card>
         {step === 0 && (
           <Section title="What is the series about?" hint="Claude picks a new episode topic each time and never repeats one the series has covered.">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {cat.niches.map((n: any) => {
-                const Icon = ICONS[n.icon] || Sparkles;
-                return (
-                  <Choice key={n.key} selected={f.niche === n.key} onClick={() => pickNiche(n.key)}>
-                    <Icon className="mb-2 h-5 w-5 text-teal" />
-                    <div className="pr-6 font-medium">{n.name}</div>
-                    <div className="mt-1 text-xs text-muted">{n.description}</div>
-                  </Choice>
-                );
-              })}
-              <Choice selected={f.niche === "custom"} onClick={() => set({ niche: "custom" })}>
-                <Wand2 className="mb-2 h-5 w-5 text-violet" />
-                <div className="font-medium">Your own topic</div>
-                <div className="mt-1 text-xs text-muted">Describe it in a sentence or two.</div>
-              </Choice>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {cat.niches.map((n: any, i: number) => (
+                <ImageChoice key={n.key} index={i} selected={f.niche === n.key} onClick={() => pickNiche(n.key)}
+                  img={topicImg(n.key)} accent={TOPIC_ACCENT[n.key] || "#7c5cff"} title={n.name} description={n.description} />
+              ))}
+              <ImageChoice index={cat.niches.length} selected={f.niche === "custom"} onClick={() => set({ niche: "custom" })}
+                img={topicImg("custom")} accent={TOPIC_ACCENT.custom} title="Your own topic" description="Describe it in a sentence or two, and Claude plans the episodes." />
             </div>
             {f.niche === "custom" && (
               <Field label="Describe your series" className="mt-4" hint="For example: forgotten inventors of the 1800s and the one idea that made each famous.">
@@ -258,13 +297,12 @@ function Wizard() {
         {step === 1 && (
           <Section title="Choose the look" hint={cat.images_available ? "Every scene is painted in this style, with the same look across the whole episode." : "Without an image provider set up, scenes use Mindalgi's free abstract backgrounds in this style's colours. Add an image provider for real illustrations."}>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {cat.art_styles.map((a: any) => (
-                <Choice key={a.key} selected={f.art_style === a.key} onClick={() => set({ art_style: a.key })} className="p-2">
-                  <div className={clsx("aspect-[16/10] rounded-xl bg-gradient-to-br", ART_SWATCH[a.key])} />
-                  <div className="mt-2 px-1 text-sm font-medium">{a.name}</div>
-                </Choice>
+              {cat.art_styles.map((a: any, i: number) => (
+                <ImageChoice key={a.key} index={i} compact selected={f.art_style === a.key} onClick={() => set({ art_style: a.key })}
+                  img={artImg(a.key)} accent={ART_ACCENT[a.key] || "#7c5cff"} title={a.name} />
               ))}
             </div>
+            <p className="mt-3 text-xs text-muted">Samples show the same scene in each style. Every episode is painted fresh in the style you pick.</p>
           </Section>
         )}
 

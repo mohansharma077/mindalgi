@@ -20,6 +20,7 @@ INTEGRATIONS: dict[str, dict] = {
     "anthropic": {"label": "Anthropic (Claude)", "group": "AI", "test": "anthropic"},
     "openai": {"label": "OpenAI", "group": "AI media", "test": "openai"},
     "replicate": {"label": "Replicate", "group": "AI media", "test": "replicate"},
+    "cloudflare_ai": {"label": "Cloudflare Workers AI", "group": "AI media", "test": "cloudflare_ai"},
     "runway": {"label": "Runway", "group": "AI media", "test": "runway"},
     "fal": {"label": "fal.ai", "group": "AI media", "test": None},
     "elevenlabs": {"label": "ElevenLabs", "group": "AI media", "test": "elevenlabs"},
@@ -40,6 +41,13 @@ KNOWN_CREDENTIALS: dict[str, dict] = {
                        "help": "Optional. Image generation (gpt-image-1) and TTS voices."},
     "REPLICATE_API_TOKEN": {"integration": "replicate", "group": "Media", "label": "Replicate API token",
                             "help": "Optional. Text-to-image (FLUX) and image-to-video models."},
+    "CLOUDFLARE_ACCOUNT_ID": {"integration": "cloudflare_ai", "group": "Media", "label": "Cloudflare account ID",
+                              "secret": False,
+                              "help": "Free AI images (FLUX schnell) from a daily allowance. dash.cloudflare.com -> "
+                                      "AI -> Workers AI -> Use REST API -> copy the account ID."},
+    "CLOUDFLARE_API_TOKEN": {"integration": "cloudflare_ai", "group": "Media", "label": "Cloudflare Workers AI API token",
+                             "help": "Same page -> Create a Workers AI API Token (permissions: Workers AI Read and Edit). "
+                                     "Free daily allowance; on the Workers Free plan extra use is refused, never billed."},
     "RUNWAYML_API_SECRET": {"integration": "runway", "group": "Media", "label": "Runway API secret",
                             "help": "Optional. dev.runwayml.com -> API keys (buy credits there). AI video: Gen-4 Turbo image-to-video ($0.05/s), Gen-4.5 text-to-video ($0.12/s)."},
     "FAL_KEY": {"integration": "fal", "group": "Media", "label": "fal.ai API key",

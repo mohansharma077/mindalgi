@@ -29,6 +29,10 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+@keyframes sheen {
+  from { transform: translateX(0) skewX(-12deg); }
+  to { transform: translateX(320%) skewX(-12deg); }
+}
 @keyframes shimmer {
   from { background-position: -200% 0; }
   to { background-position: 200% 0; }
