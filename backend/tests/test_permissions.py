@@ -118,8 +118,8 @@ def test_admin_manages_users_roles_and_is_audited(client):
 def test_admin_adds_and_removes_credits(client):
     c = signup("credits.adjust@example.test")
     ws = ws_of(c)
-    assert client.post(f"/api/admin/workspaces/{ws}/credits", json={"delta": 200, "reason": "support"}).json()["balance"] == 250
-    assert client.post(f"/api/admin/workspaces/{ws}/credits", json={"delta": -100, "reason": "abuse"}).json()["balance"] == 150
+    assert client.post(f"/api/admin/workspaces/{ws}/credits", json={"delta": 200, "reason": "support"}).json()["balance"] == 300
+    assert client.post(f"/api/admin/workspaces/{ws}/credits", json={"delta": -100, "reason": "abuse"}).json()["balance"] == 200
     assert client.post(f"/api/admin/workspaces/{ws}/credits", json={"delta": -999, "reason": "too much"}).status_code == 400
     assert client.post(f"/api/admin/workspaces/{ws}/credits", json={"delta": 5, "reason": ""}).status_code == 400
     kinds = [e["kind"] for e in c.get("/api/billing/wallet").json()["ledger"]]

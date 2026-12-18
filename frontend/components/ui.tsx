@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { Loader2, X } from "lucide-react";
 import { ReactNode, useEffect, useState } from "react";
+import { shownAsLimit } from "@/lib/api";
 
 export function PageHeader({ title, subtitle, actions, eyebrow }: { title: string; subtitle?: string; actions?: ReactNode; eyebrow?: string }) {
   return (
@@ -214,7 +215,7 @@ type Toast = { id: number; msg: string; tone: "ok" | "error" | "info" };
 let pushToast: ((t: Omit<Toast, "id">) => void) | null = null;
 export const toast = {
   ok: (msg: string) => pushToast?.({ msg, tone: "ok" }),
-  error: (msg: string) => pushToast?.({ msg, tone: "error" }),
+  error: (msg: string) => { if (!shownAsLimit(String(msg))) pushToast?.({ msg, tone: "error" }); },
   info: (msg: string) => pushToast?.({ msg, tone: "info" }),
 };
 export function Toaster() {

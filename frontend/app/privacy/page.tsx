@@ -1,8 +1,8 @@
 import LegalPage from "@/components/LegalPage";
+import { CONTACT, OPERATOR, OPERATOR_ADDRESS } from "@/lib/legal";
 
 export const metadata = { title: "Privacy Policy — Mindalgi" };
 
-const CONTACT = "mindalgi.studio@gmail.com";
 
 export default function Privacy() {
   return (
@@ -61,6 +61,10 @@ export default function Privacy() {
 
       <h2>Children</h2>
       <p>Mindalgi isn&apos;t intended for anyone under 18.</p>
+
+      <h2>Who is responsible for your data</h2>
+      {OPERATOR ? <p>{OPERATOR}{OPERATOR_ADDRESS ? `, ${OPERATOR_ADDRESS}` : ""} runs Mindalgi and is responsible for your data (the &ldquo;data controller&rdquo;). Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>
+        : <p>Contact the team that runs Mindalgi at <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>}
 
       <h2>Changes</h2>
       <p>If we change this policy we&apos;ll update the date above, and tell you by email if the change is significant.</p>

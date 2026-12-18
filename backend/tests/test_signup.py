@@ -39,7 +39,7 @@ def test_signup_creates_account_workspace_plan_and_credits(client):
     assert me["user"]["email"] == "ada@example.test" and me["user"]["name"] == "Ada Lovelace"
     assert me["user"]["email_verified"] is True
     assert me["workspace"]["name"] == "Ada Studio" and me["workspace"]["role"] == "owner"
-    assert me["billing"]["plan"] == "free" and me["billing"]["balance"] == 50  # Free plan, first month's credits
+    assert me["billing"]["plan"] == "free" and me["billing"]["balance"] == 100  # Free plan, first month's credits
     db = SessionLocal()
     u = db.query(User).filter_by(email="ada@example.test").one()
     assert u.password_hash.startswith(("scrypt$", "$argon2id$")) and PW not in u.password_hash and accounts.verify_password(PW, u.password_hash)

@@ -18,9 +18,9 @@ from .app_settings import get_setting
 # VAT-inclusive GBP. Annual = 10 x monthly (two months free).
 DEFAULT_PLANS = [
     dict(code="free", name="Free", sort=0, tagline="Try every tool with a small monthly allowance.",
-         price_month_pence=0, price_year_pence=0, monthly_credits=50, seats=1, tiktok_accounts=1, priority=0,
+         price_month_pence=0, price_year_pence=0, monthly_credits=100, seats=1, tiktok_accounts=1, priority=0,
          premium_models=False, ai_video_seconds_month=10, max_clip_source_minutes=30, max_active_jobs=1,
-         features=["Every studio tool included", "50 credits every month", "Standard AI models",
+         features=["Every studio tool included", "100 credits every month", "Standard AI models",
                    "Clip sources up to 30 min"]),
     dict(code="starter", name="Starter", sort=1, tagline="For a creator posting a few times a week.",
          price_month_pence=900, price_year_pence=9000, monthly_credits=600, seats=1, tiktok_accounts=1, priority=1,

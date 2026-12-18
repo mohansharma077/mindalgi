@@ -18,6 +18,13 @@
   --animate-shimmer: shimmer 2.2s linear infinite;
 }
 
+/* Grid items default to min-width:auto, so one long unbreakable line (a truncated title, a URL) stretches its
+   column past the screen and the whole page scrolls sideways. Let grid items shrink; a utility such as
+   min-w-[300px] on an item still wins because this sits in the base layer. */
+@layer base {
+  .grid > * { min-width: 0; }
+}
+
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }

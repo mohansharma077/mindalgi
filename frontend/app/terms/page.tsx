@@ -1,8 +1,8 @@
 import LegalPage from "@/components/LegalPage";
+import { CONTACT, OPERATOR, OPERATOR_ADDRESS } from "@/lib/legal";
 
 export const metadata = { title: "Terms of Service — Mindalgi" };
 
-const CONTACT = "mindalgi.studio@gmail.com";
 
 export default function Terms() {
   return (
@@ -56,6 +56,7 @@ export default function Terms() {
       <p>You can stop using Mindalgi at any time and ask us to delete your account. We may close accounts that break these terms.</p>
 
       <h2>Contact</h2>
+      {OPERATOR && <p>Mindalgi is run by {OPERATOR}{OPERATOR_ADDRESS ? `, ${OPERATOR_ADDRESS}` : ""}.</p>}
       <p>Email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>
     </LegalPage>
   );

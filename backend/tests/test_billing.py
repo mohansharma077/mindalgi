@@ -123,13 +123,13 @@ def test_new_rows_cannot_be_written_into_another_workspace():
 def test_free_plan_gets_monthly_credits_and_non_admins_are_kept_out(client):
     c = signup("free.user@example.test")
     st = status(c)
-    assert st["plan"]["code"] == "free" and st["balance"] == 50
+    assert st["plan"]["code"] == "free" and st["balance"] == 100
     assert c.get("/api/admin/overview").status_code == 403
     assert c.get("/api/credentials").status_code == 403
     assert c.put("/api/settings/billing", json={"value": {"credits_per_usd": 1}}).status_code == 403
     travel(32)
     try:
-        assert status(c)["balance"] == 50  # new cycle: old Free credits expired, fresh 50 granted
+        assert status(c)["balance"] == 100  # new cycle: old Free credits expired, fresh 100 granted
     finally:
         travel(-32)
 
@@ -159,7 +159,7 @@ def test_concurrent_requests_grant_each_cycle_once(client):
         db = SessionLocal()
         grants = db.query(CreditLot).filter_by(workspace_id=ws, source="plan").count()
         db.close()
-        assert grants == 2 and status(c)["balance"] == 50  # first month + exactly one renewal
+        assert grants == 2 and status(c)["balance"] == 100  # first month + exactly one renewal
     finally:
         travel(-32)
 
@@ -333,7 +333,7 @@ def test_payment_failure_grace_then_back_to_free(client, fake):
         fake.retry_payment(sub_id(c), paid=False)  # Stripe gives up and cancels
         st = status(c)
         assert st["status"] == "canceled" and st["plan"]["code"] == "free"
-        assert st["balance"] == 50  # a Free cycle starts
+        assert st["balance"] == 100  # a Free cycle starts
         assert any("Payment failed" in n["title"] for n in c.get("/api/notifications").json()["items"])
     finally:
         models._clock_offset = timedelta(0)
@@ -464,7 +464,7 @@ def test_admin_protects_margins(client, fake):
     assert any(u["email"] == "buyer@example.test" for u in users)
     target = next(u for u in users if u["email"] == "free.user@example.test")["workspaces"][0]["id"]
     r = client.post(f"/api/admin/workspaces/{target}/grant", json={"credits": 25, "reason": "support goodwill"})
-    assert r.status_code == 200 and r.json()["balance"] == 75
+    assert r.status_code == 200 and r.json()["balance"] == 125
 
 
 def test_webhook_events_are_idempotent(client, fake):

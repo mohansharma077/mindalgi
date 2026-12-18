@@ -290,7 +290,7 @@ export default function BillingPage() {
 
       <Modal open={confirmCancel} onClose={() => setConfirmCancel(false)} title="Cancel your plan?">
         <p className="text-sm leading-relaxed text-soft">
-          Your {plan.name} plan stays active until <b>{day(st.current_period_end)}</b> and you keep its credits until then. After that the workspace moves to Free (50 credits a month). Credit packs you bought are kept. You can resume any time before that date.
+          Your {plan.name} plan stays active until <b>{day(st.current_period_end)}</b> and you keep its credits until then. After that the workspace moves to Free (100 credits a month). Credit packs you bought are kept. You can resume any time before that date.
         </p>
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirmCancel(false)}>Keep my plan</Button>

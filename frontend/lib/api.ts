@@ -36,7 +36,10 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     if (res.status === 401 && !path.startsWith("/api/auth/") && typeof window !== "undefined" && !isPublicPath(window.location.pathname)) {
       window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }
-    if ((res.status === 402 && detail?.insufficient_credits) || (res.status === 403 && detail?.plan_limit)) limitHandler?.(detail);
+    if ((res.status === 402 && detail?.insufficient_credits) || (res.status === 403 && detail?.plan_limit)) {
+      limitHandler?.(detail);
+      lastLimit = { text: String(detail?.message || ""), at: Date.now() };
+    }
     throw new ApiError(res.status, detail);
   }
   return data as T;
@@ -48,6 +51,9 @@ export const isPublicPath = (p: string) => PUBLIC_PATHS.some((x) => p === x || p
 // ---------------------------------------------------------------- out of credits / plan limit
 type LimitDetail = { insufficient_credits?: boolean; plan_limit?: boolean; needed?: number; balance?: number; message?: string };
 let limitHandler: ((d: LimitDetail) => void) | null = null;
+let lastLimit = { text: "", at: 0 };
+/** True when this message is the one the plan-limit / credits window just showed, so callers' toasts don't repeat it. */
+export const shownAsLimit = (msg: string) => !!msg && msg.includes(lastLimit.text) && !!lastLimit.text && Date.now() - lastLimit.at < 5000;
 export function registerLimitHandler(h: typeof limitHandler) {
   limitHandler = h;
 }
