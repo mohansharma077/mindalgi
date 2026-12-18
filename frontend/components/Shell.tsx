@@ -110,6 +110,7 @@ function AccountMenu({ me, reload }: { me: Me; reload: () => void }) {
   };
   const logout = async () => {
     await api("/api/auth/logout", { method: "POST" });
+    try { localStorage.removeItem("vm_signed_in"); } catch {}
     window.location.href = "/login";
   };
   return (
@@ -199,6 +200,9 @@ function PublicShell({ children }: { children: ReactNode }) {
       <header className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-4 md:px-8">
         <Logo compact />
         <nav className="flex items-center gap-1 whitespace-nowrap text-xs sm:gap-2">
+          <a href="/#features" className="hidden rounded-lg px-3 py-1.5 text-soft hover:text-cream md:inline">Features</a>
+          <a href="/#gallery" className="hidden rounded-lg px-3 py-1.5 text-soft hover:text-cream md:inline">Showcase</a>
+          <a href="/#faq" className="hidden rounded-lg px-3 py-1.5 text-soft hover:text-cream md:inline">FAQ</a>
           <Link href="/pricing" className="rounded-lg px-2 py-1.5 text-soft hover:text-cream sm:px-3">Pricing</Link>
           <Link href="/login" className="rounded-lg px-2 py-1.5 text-soft hover:text-cream sm:px-3">Sign in</Link>
           <Link href="/signup"><Button size="sm" variant="primary" className="whitespace-nowrap">Start free</Button></Link>
@@ -239,8 +243,27 @@ export default function Shell({ children }: { children: ReactNode }) {
       else window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }).catch(() => {});
   }, [pub, meError]);
-  if (anonymous && path === "/" && !me)
-    return <MeContext.Provider value={{ me: null, reload: () => {} }}><PublicShell><Landing /></PublicShell></MeContext.Provider>;
+  useEffect(() => {
+    // A hint (not a credential) so the next visit to "/" can skip painting the public homepage.
+    try {
+      if (me) localStorage.setItem("vm_signed_in", "1");
+      if (anonymous) { localStorage.removeItem("vm_signed_in"); document.documentElement.classList.remove("vm-auth"); }
+    } catch {}
+  }, [me, anonymous]);
+  if (path === "/" && !me) {
+    // The homepage is server-rendered for visitors and search engines. Signed-in visitors carry a hint that
+    // hides it before first paint (see layout.tsx) and see a short loading state until the studio opens.
+    const landing = <MeContext.Provider value={{ me: null, reload: () => {} }}><PublicShell><Landing /></PublicShell></MeContext.Provider>;
+    if (anonymous) return landing;
+    return (
+      <>
+        <div className="vm-landing">{landing}</div>
+        <div className="vm-signin-wait min-h-screen items-center justify-center">
+          {meError ? <div className="text-sm text-muted">Can’t reach your studio right now. <Link className="text-teal underline" href="/login">Sign in</Link></div> : <Skeleton className="h-10 w-48" />}
+        </div>
+      </>
+    );
+  }
   if (pub) {
     // Pricing is public, but signed-in users see it inside their studio.
     if (path.startsWith("/pricing") && pubMe) return <StudioShell me={pubMe} reload={() => {}}>{children}</StudioShell>;

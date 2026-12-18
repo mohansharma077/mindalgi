@@ -63,3 +63,39 @@ body {
   animation: var(--animate-shimmer);
 }
 input, textarea, select { color-scheme: dark; }
+
+/* ---------------------------------------------------------------- public homepage */
+/* Signed-in visitors: hide the server-rendered homepage before first paint (set by a tiny script in <head>). */
+.vm-auth .vm-landing { display: none; }
+.vm-signin-wait { display: none; }
+.vm-auth .vm-signin-wait { display: flex; }
+
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes flow { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+@keyframes aurora { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(4%, -3%, 0) scale(1.08); } }
+@keyframes caret { 50% { opacity: 0; } }
+@keyframes glitch-x {
+  0%, 92%, 100% { transform: none; filter: none; }
+  93% { transform: translateX(-3px); filter: drop-shadow(3px 0 0 #ff2d6f) drop-shadow(-3px 0 0 #00e0c6); }
+  95% { transform: translateX(3px); filter: drop-shadow(-3px 0 0 #ff2d6f) drop-shadow(3px 0 0 #00e0c6); }
+}
+
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); }
+.reveal.is-in { opacity: 1; transform: none; }
+.float-a { animation: float-y 7s ease-in-out infinite; }
+.float-b { animation: float-y 8s ease-in-out -2.5s infinite; }
+.float-c { animation: float-y 9s ease-in-out -5s infinite; }
+.marquee-track { animation: marquee 60s linear infinite; }
+.marquee:hover .marquee-track { animation-play-state: paused; }
+.flow-line { background: linear-gradient(90deg, transparent, #7c5cff, #00e0c6, transparent); background-size: 200% 100%; animation: flow 3s linear infinite; }
+.aurora { animation: aurora 18s ease-in-out infinite; }
+.caret::after { content: ""; display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -0.15em; background: currentColor; animation: caret 1s steps(1) infinite; }
+.glitch-on { animation: glitch-x 2.4s steps(1) infinite; }
+.text-balance { text-wrap: balance; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .float-a, .float-b, .float-c, .marquee-track, .flow-line, .aurora, .glitch-on { animation: none; }
+  .caret::after { animation: none; }
+}
